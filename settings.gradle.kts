@@ -37,7 +37,11 @@ val selectedPacks = packTable.keySet().sorted().mapNotNull { id ->
     project(":$module").projectDir = file(requireNotNull(pack.getString("output_module")))
     id to mapOf(
         "source" to requireNotNull(pack.getString("source")),
-        "license" to requireNotNull(pack.getString("license")),
+        "license" to (pack.getTable("asset_license.files")?.let { entries ->
+            entries.keySet().map { path -> requireNotNull(entries.getTable(listOf(path))?.getString("license")) }
+                .distinct().sorted().joinToString(" AND ")
+        } ?: requireNotNull(pack.getString("license"))),
+        "noticePath" to (pack.getString("asset_license.notice_path") ?: ""),
         "package" to requireNotNull(pack.getString("package")),
     )
 }

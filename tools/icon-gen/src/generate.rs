@@ -50,6 +50,8 @@ pub struct Metadata {
     pub keywords: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_license: Option<config::ApprovedAsset>,
 }
 
 pub fn manifest_path(root: &Path, config: &Config, internal: bool) -> Result<PathBuf> {
@@ -205,7 +207,7 @@ fn prepare_pack(
 ) -> Result<PendingPack> {
     let license = license_path(root, pack)?;
     let global = &config.global;
-    let mut inputs = discover(root, pack)?;
+    let (mut inputs, excluded) = scan(root, pack)?;
     if pack.is_private() {
         crate::overrides::apply(root, config, pack, &mut inputs)?;
     }
@@ -227,6 +229,10 @@ fn prepare_pack(
     let stage = tempfile::Builder::new()
         .prefix(".iconkit-")
         .tempdir_in(base)?;
+    let exclusions = serde_json::to_vec_pretty(&excluded)?;
+    fs::write(stage.path().join("exclusions.json"), &exclusions)?;
+    let exclusions_changed =
+        !fs::read(destination.join("exclusions.json")).is_ok_and(|previous| previous == exclusions);
     let package_path = PathBuf::from(pack.package.replace('.', "/"));
     let kotlin_out = Path::new("kotlin").join(package_path);
     fs::create_dir_all(stage.path().join(&kotlin_out))?;
@@ -241,7 +247,19 @@ fn prepare_pack(
         let content = fs::read(license)?;
         fs::create_dir_all(target.parent().context("Missing license parent")?)?;
         fs::write(target, &content)?;
-        !fs::read(destination.join(relative_license)).is_ok_and(|previous| previous == content)
+        let mut changed =
+            !fs::read(destination.join(relative_license)).is_ok_and(|previous| previous == content);
+        if pack.notice.is_some() || pack.asset_license.is_some() {
+            let path = format!("resources/META-INF/licenses/{id}-notice.json");
+            let notice = serde_json::to_vec_pretty(&serde_json::json!({
+                "upstream": pack.upstream,
+                "notice": pack.notice,
+                "review": pack.asset_license,
+            }))?;
+            fs::write(stage.path().join(&path), &notice)?;
+            changed |= !fs::read(destination.join(path)).is_ok_and(|previous| previous == notice);
+        }
+        changed
     } else {
         false
     };
@@ -264,6 +282,7 @@ fn prepare_pack(
     let mut names = BTreeMap::new();
     let mut converted = 0;
     let mut hit = 0;
+    let mut conversion_errors = Vec::new();
     for input in inputs {
         let relative_path = &input.relative_path;
         let keywords = if pack.lucide_metadata {
@@ -311,8 +330,13 @@ fn prepare_pack(
             entries.insert(relative_path.clone(), cached);
             hit += 1;
         } else {
-            let icon = svg::parse(&svg_source, pack, input.style)
-                .with_context(|| format!("SVG {relative_path}"))?;
+            let icon = match svg::parse(&svg_source, pack, input.style) {
+                Ok(icon) => icon,
+                Err(error) => {
+                    conversion_errors.push(format!("SVG {relative_path}: {error:#}"));
+                    continue;
+                }
+            };
             for warning in &icon.warnings {
                 eprintln!("{id} {relative_path}: {warning}");
             }
@@ -331,6 +355,11 @@ fn prepare_pack(
             converted += 1;
         }
     }
+    ensure!(
+        conversion_errors.is_empty(),
+        "{}",
+        conversion_errors.join("\n")
+    );
     let state = State {
         schema: CACHE_SCHEMA,
         entries,
@@ -346,6 +375,7 @@ fn prepare_pack(
         hit,
         deleted,
         refresh: namespace_changed
+            || exclusions_changed
             || license_changed
             || state_changed
             || converted != 0
@@ -354,6 +384,10 @@ fn prepare_pack(
 }
 
 pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
+    Ok(scan(root, pack)?.0)
+}
+
+fn scan(root: &Path, pack: &Pack) -> Result<(Vec<Input>, BTreeMap<String, String>)> {
     let sources = if let Some(filled) = &pack.filled_source {
         vec![
             (pack.source.as_str(), Style::Outline),
@@ -365,6 +399,7 @@ pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
     let include = globs(&pack.include_glob)?;
     let exclude = globs(&pack.exclude_glob)?;
     let mut inputs = Vec::new();
+    let mut excluded = BTreeMap::new();
     for (source, style) in sources {
         let directory = config::existing(root, source)?;
         ensure!(
@@ -387,7 +422,28 @@ pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
                 continue;
             }
             let in_pack = path.strip_prefix(&directory)?;
-            if (!include.is_empty() && !include.is_match(in_pack)) || exclude.is_match(in_pack) {
+            let key = in_pack
+                .to_str()
+                .context("Invalid SVG path encoding")?
+                .replace('\\', "/");
+            let reason = pack.exclusions.get(&key).map(String::as_str).or_else(|| {
+                if pack
+                    .asset_license
+                    .as_ref()
+                    .is_some_and(|review| !review.files.contains_key(&key))
+                {
+                    return Some("No verified redistribution license");
+                }
+                if exclude.is_match(in_pack) {
+                    Some("Excluded variant")
+                } else if !include.is_empty() && !include.is_match(in_pack) {
+                    Some("Variant outside pack scope")
+                } else {
+                    None
+                }
+            });
+            if let Some(reason) = reason {
+                excluded.insert(format!("{source}/{key}"), reason.to_string());
                 continue;
             }
             let stem = path
@@ -400,10 +456,6 @@ pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
                     .with_context(|| format!("{} is missing suffix {suffix}", path.display()))?,
                 None => stem,
             };
-            let key = in_pack
-                .to_str()
-                .context("Invalid SVG path encoding")?
-                .replace('\\', "/");
             let name = match pack.names.get(&key) {
                 Some(name) => name.clone(),
                 None => normalize_name(stem)?,
@@ -421,7 +473,7 @@ pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
             });
         }
     }
-    Ok(inputs)
+    Ok((inputs, excluded))
 }
 
 fn globs(patterns: &[String]) -> Result<GlobSet> {
@@ -435,6 +487,10 @@ fn globs(patterns: &[String]) -> Result<GlobSet> {
 pub fn license_path(root: &Path, pack: &Pack) -> Result<Option<PathBuf>> {
     if pack.is_private() {
         return Ok(None);
+    }
+    if let Some(review) = &pack.asset_license {
+        crate::asset_license::validate(root, pack, review)?;
+        return Ok(Some(config::existing(root, &review.notice_path)?));
     }
     let directory = config::existing(root, &pack.source)?;
     let boundary = if let Some(library) = pack
@@ -525,13 +581,17 @@ fn metadata(
             && input.style == Style::Outline
             && icon.paths.iter().any(|p| p.stroke.is_some()),
         override_target: input.override_target.clone(),
-        color_mode: match pack.color_mode {
-            config::ColorMode::Monochrome => "monochrome",
-            config::ColorMode::Multicolor => "multicolor",
-        }
-        .into(),
+        color_mode: icon.color_mode().into(),
         keywords: Vec::new(),
         weight: pack.weight.clone(),
+        asset_license: pack.asset_license.as_ref().and_then(|review| {
+            input
+                .relative_path
+                .strip_prefix(&pack.source)?
+                .strip_prefix('/')
+                .and_then(|path| review.files.get(path))
+                .cloned()
+        }),
     }
 }
 

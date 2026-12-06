@@ -129,6 +129,9 @@ val generateIcons = tasks.register<Exec>("generateIcons") {
         val source = pack.getValue("source")
         val library = source.removePrefix("assets/upstream/").substringBefore('/')
         inputs.dir(projectRoot.dir(source)).withPathSensitivity(PathSensitivity.RELATIVE)
+        pack.getValue("noticePath").takeIf(String::isNotEmpty)?.let {
+            inputs.file(projectRoot.file(it)).withPathSensitivity(PathSensitivity.RELATIVE)
+        }
         inputs.files(fileTree(projectRoot.dir("assets/upstream/$library")) {
             include("LICENSE", "LICENSE.md", "LICENSE.txt")
         }).withPathSensitivity(PathSensitivity.RELATIVE)

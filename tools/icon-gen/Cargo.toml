@@ -19,3 +19,4 @@ tiny-skia-path = "0.12"
 toml = "1"
 usvg = { version = "0.50", default-features = false }
 walkdir = "2"
+sha2 = "0.10"

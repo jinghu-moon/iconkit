@@ -20,6 +20,7 @@ pub struct Global {
     pub root_object: String,
     pub core_package: String,
     pub float_precision: usize,
+    pub compact_paths: bool,
     pub max_commands_per_method: usize,
     pub manifest_output: String,
     pub registry_output: String,
@@ -31,6 +32,7 @@ impl Default for Global {
             root_object: "KitIcons".into(),
             core_package: "com.iconkit.core".into(),
             float_precision: 3,
+            compact_paths: true,
             max_commands_per_method: 400,
             manifest_output: "build/generated/iconkit/manifest.json".into(),
             registry_output:
@@ -54,6 +56,7 @@ pub struct Pack {
     pub output_module: Option<String>,
     pub upstream: Option<String>,
     pub notice: Option<String>,
+    pub asset_license: Option<AssetLicense>,
     pub filled_source: Option<String>,
     pub overrides_dir: Option<String>,
     #[serde(default)]
@@ -84,6 +87,27 @@ pub struct Pack {
     pub include_glob: Vec<String>,
     #[serde(default)]
     pub exclude_glob: Vec<String>,
+    #[serde(default)]
+    pub exclusions: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetLicense {
+    pub version: String,
+    pub commit: String,
+    pub notice_path: String,
+    pub notice_sha256: String,
+    pub files: BTreeMap<String, ApprovedAsset>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedAsset {
+    pub license: String,
+    pub copyright: String,
+    pub origin: String,
+    pub sha256: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -207,6 +231,35 @@ impl Pack {
                 identifier(name) && name.as_bytes()[0].is_ascii_uppercase(),
                 "Invalid Kotlin icon name {name} for {source}"
             );
+        }
+        for (source, reason) in &self.exclusions {
+            relative(source)?;
+            ensure!(
+                !reason.trim().is_empty(),
+                "Missing reason for exclusion {source}"
+            );
+        }
+        if self.license == "per-asset" {
+            ensure!(
+                self.asset_license.is_some(),
+                "Per-asset license requires an allowlist"
+            );
+        }
+        if let Some(review) = &self.asset_license {
+            relative(&review.notice_path)?;
+            ensure!(!review.files.is_empty(), "Empty asset license allowlist");
+            for (path, asset) in &review.files {
+                relative(path)?;
+                ensure!(
+                    matches!(asset.license.as_str(), "MIT" | "Apache-2.0" | "CC0-1.0"),
+                    "Unsupported redistribution license {} for {path}",
+                    asset.license
+                );
+                ensure!(
+                    !asset.copyright.trim().is_empty() && asset.origin.starts_with("https://"),
+                    "Missing attribution or origin for {path}"
+                );
+            }
         }
         Ok(())
     }

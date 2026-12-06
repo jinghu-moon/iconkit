@@ -5,6 +5,7 @@ use usvg::{LineCap, LineJoin};
 
 use crate::{
     config::{Global, Pack, Style},
+    gradient::Position,
     svg::{Brush, Icon, Path, Stroke},
 };
 
@@ -74,6 +75,20 @@ pub fn icon_source(global: &Global, pack: &Pack, style: Style, name: &str, icon:
     let dynamic = pack.allow_dynamic_stroke
         && style == Style::Outline
         && icon.paths.iter().any(|p| p.stroke.is_some());
+    if icon.paths.iter().any(|path| {
+        path.fill
+            .as_ref()
+            .is_some_and(|paint| paint.gradient.is_some())
+            || path
+                .stroke
+                .as_ref()
+                .is_some_and(|stroke| stroke.brush.gradient.is_some())
+    }) {
+        let imports = out
+            .find("import androidx.compose.ui.graphics.Brush")
+            .unwrap();
+        out.insert_str(imports, "import androidx.compose.ui.geometry.Offset\nimport androidx.compose.ui.graphics.TileMode\n");
+    }
     let cache = format!("_{}", lower_first(name));
     writeln!(
         out,
@@ -120,10 +135,50 @@ pub fn icon_source(global: &Global, pack: &Pack, style: Style, name: &str, icon:
     let max = global.max_commands_per_method;
     let mut output_paths = Vec::new();
     let mut commands = String::new();
+    let mut clips = icon.clips.iter().enumerate().peekable();
+    let mut clip_helpers = String::new();
+    let mut emit_clips = |index, output: &mut Vec<(String, usize)>, commands: &mut String| {
+        while let Some((id, (_, clip))) = clips.next_if(|(_, (at, _))| *at == index) {
+            if let Some(clip) = clip {
+                output.push((
+                    format!("    addGroup(clipPathData = buildClip{id}())\n"),
+                    10,
+                ));
+                writeln!(
+                    commands,
+                    "\nprivate fun buildClip{id}() = PathBuilder().apply {{"
+                )
+                .unwrap();
+                let mut current = Point::zero();
+                let mut start = current;
+                for (part, chunk) in clip.chunks(max).enumerate() {
+                    writeln!(commands, "    appendClip{id}Part{part}()").unwrap();
+                    let mut helper =
+                        format!("\nprivate fun PathBuilder.appendClip{id}Part{part}() {{\n");
+                    for segment in chunk {
+                        writeln!(
+                            helper,
+                            "    {}",
+                            format_segment(segment, &mut current, &mut start, global)
+                        )
+                        .unwrap();
+                    }
+                    helper.push_str("}\n");
+                    clip_helpers.push_str(&helper);
+                }
+                commands.push_str("}.nodes\n");
+            } else {
+                output.push(("    clearGroup()\n".to_string(), 10));
+            }
+        }
+    };
     for (index, path) in icon.paths.iter().enumerate() {
+        emit_clips(index, &mut output_paths, &mut commands);
         let body = kotlin_path(global, pack, dynamic, index, path, &mut commands);
         output_paths.push((body, path.commands.len().min(max) + 10));
     }
+    emit_clips(icon.paths.len(), &mut output_paths, &mut commands);
+    commands.push_str(&clip_helpers);
     let mut group = String::new();
     let mut cost = 0;
     let mut helpers = String::new();
@@ -181,7 +236,7 @@ fn kotlin_path(
         out.push_str("        pathFillType = PathFillType.EvenOdd,\n");
     }
     if let Some(brush) = &path.fill {
-        writeln!(out, "        fill = {},", solid(brush)).unwrap();
+        writeln!(out, "        fill = {},", brush_source(brush, global)).unwrap();
         if brush.alpha != 1.0 {
             writeln!(out, "        fillAlpha = {},", number(brush.alpha, global)).unwrap();
         }
@@ -220,7 +275,12 @@ fn kotlin_path(
 }
 
 fn stroke_args(out: &mut String, stroke: &Stroke, global: &Global, pack: &Pack, dynamic: bool) {
-    writeln!(out, "        stroke = {},", solid(&stroke.brush)).unwrap();
+    writeln!(
+        out,
+        "        stroke = {},",
+        brush_source(&stroke.brush, global)
+    )
+    .unwrap();
     if stroke.brush.alpha != 1.0 {
         writeln!(
             out,
@@ -263,7 +323,85 @@ fn stroke_args(out: &mut String, stroke: &Stroke, global: &Global, pack: &Pack, 
     .unwrap();
 }
 
-fn solid(brush: &Brush) -> String {
+fn brush_source(brush: &Brush, global: &Global) -> String {
+    if let Some(gradient) = &brush.gradient {
+        let point = |p: Point| format!("Offset({}, {})", number(p.x, global), number(p.y, global));
+        let (kind, geometry) = match gradient.position {
+            Position::Linear { start, end } => (
+                "linear",
+                format!("start = {}, end = {}", point(start), point(end)),
+            ),
+            Position::Radial {
+                center,
+                radius,
+                matrix: None,
+            } => (
+                "radial",
+                format!(
+                    "center = {}, radius = {}",
+                    point(center),
+                    number(radius, global)
+                ),
+            ),
+            Position::Radial {
+                center,
+                radius,
+                matrix: Some(matrix),
+            } => {
+                let tile = match gradient.spread {
+                    usvg::SpreadMethod::Pad => "CLAMP",
+                    usvg::SpreadMethod::Repeat => "REPEAT",
+                    usvg::SpreadMethod::Reflect => "MIRROR",
+                };
+                let colors = gradient
+                    .stops
+                    .iter()
+                    .map(|stop| {
+                        let [r, g, b] = stop.color;
+                        let a = (stop.alpha * 255.0).round() as u8;
+                        format!("0x{a:02X}{r:02X}{g:02X}{b:02X}.toInt()")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let stops = gradient
+                    .stops
+                    .iter()
+                    .map(|stop| format!("{:?}f", stop.offset))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let values = [
+                    matrix.sx, matrix.kx, matrix.tx, matrix.ky, matrix.sy, matrix.ty, 0.0, 0.0, 1.0,
+                ]
+                .iter()
+                .map(|v| format!("{v:?}f"))
+                .collect::<Vec<_>>()
+                .join(", ");
+                return format!(
+                    "androidx.compose.ui.graphics.ShaderBrush(android.graphics.RadialGradient({:?}f, {:?}f, {radius:?}f,\n            intArrayOf({colors}), floatArrayOf({stops}), android.graphics.Shader.TileMode.{tile}\n        ).apply {{ setLocalMatrix(android.graphics.Matrix().apply {{ setValues(floatArrayOf({values})) }}) }})",
+                    center.x, center.y
+                );
+            }
+        };
+        let tile = match gradient.spread {
+            usvg::SpreadMethod::Pad => "Clamp",
+            usvg::SpreadMethod::Repeat => "Repeated",
+            usvg::SpreadMethod::Reflect => "Mirror",
+        };
+        let mut out = format!("Brush.{kind}Gradient(\n");
+        for stop in &gradient.stops {
+            let [r, g, b] = stop.color;
+            let alpha = (stop.alpha * 255.0).round() as u8;
+            writeln!(
+                out,
+                "            {:?}f to Color(0x{alpha:02X}{r:02X}{g:02X}{b:02X}),",
+                stop.offset
+            )
+            .unwrap();
+        }
+        writeln!(out, "            {geometry}, tileMode = TileMode.{tile},").unwrap();
+        out.push_str("        )");
+        return out;
+    }
     let [r, g, b] = brush.color;
     format!("SolidColor(Color(0xFF{r:02X}{g:02X}{b:02X}))")
 }
@@ -282,13 +420,14 @@ fn format_segment(
             format!("moveTo({})", point(p))
         }
         PathSegment::LineTo(p) => {
-            let instruction = if number(p.y, global) == number(current.y, global) {
-                format!("horizontalLineTo({})", number(p.x, global))
-            } else if number(p.x, global) == number(current.x, global) {
-                format!("verticalLineTo({})", number(p.y, global))
-            } else {
-                format!("lineTo({})", point(p))
-            };
+            let instruction =
+                if global.compact_paths && number(p.y, global) == number(current.y, global) {
+                    format!("horizontalLineTo({})", number(p.x, global))
+                } else if global.compact_paths && number(p.x, global) == number(current.x, global) {
+                    format!("verticalLineTo({})", number(p.y, global))
+                } else {
+                    format!("lineTo({})", point(p))
+                };
             *current = p;
             instruction
         }
@@ -310,6 +449,9 @@ fn format_segment(
 
 fn number(value: f32, global: &Global) -> String {
     let rounded = format!("{value:.*}", global.float_precision);
+    if !global.compact_paths {
+        return format!("{rounded}f");
+    }
     let digits = rounded.trim_end_matches('0').trim_end_matches('.');
     format!("{}f", if digits == "-0" { "0" } else { digits })
 }

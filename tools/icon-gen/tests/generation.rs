@@ -88,6 +88,119 @@ impl Fixture {
 }
 
 #[test]
+fn splits_long_paths_and_many_paths_without_reordering_clip_groups() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "icons.toml",
+        &CONFIG.replace(
+            "color_mode = \"monochrome\"",
+            "color_mode = \"multicolor\"\nallow_clip_path = true",
+        ),
+    );
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+        <defs><clipPath id="clip"><rect width="20" height="20"/></clipPath></defs>
+        <g clip-path="url(#clip)"><path fill="#123456" fill-rule="evenodd" d="M0 0"##,
+    );
+    for i in 0..900 {
+        svg.push_str(&format!(" L{} {}", i % 23, (i + 1) % 17));
+    }
+    svg.push_str(r#" Z"/>"#);
+    for i in 0..900 {
+        let fill = if i % 2 == 0 { "red" } else { "blue" };
+        svg.push_str(&format!(
+            r#"<rect x="{}" y="{}" width="1" height="1" fill="{fill}"/>"#,
+            i % 23,
+            i % 17
+        ));
+    }
+    svg.push_str(r#"</g><rect width="1" height="1" fill="lime"/></svg>"#);
+    fixture.write("assets/svg/complex.svg", &svg);
+    fixture.success(&[]);
+    let kotlin = read(fixture.generated("Complex.kt"));
+    assert!(kotlin.contains("private fun PathBuilder.append0Part2()"));
+    assert!(
+        kotlin
+            .matches("private fun ImageVector.Builder.addPaths")
+            .count()
+            > 20
+    );
+    assert!(kotlin.contains("pathFillType = PathFillType.EvenOdd"));
+    let open = kotlin.find("addGroup(clipPathData").unwrap();
+    let close = kotlin.find("clearGroup()").unwrap();
+    let clipped = &kotlin[open..close];
+    assert_eq!(clipped.matches("0xFFFF0000").count(), 450);
+    assert_eq!(clipped.matches("0xFF0000FF").count(), 450);
+    assert!(clipped.find("0xFFFF0000").unwrap() < clipped.find("0xFF0000FF").unwrap());
+    assert!(kotlin[close..].contains("0xFF00FF00"));
+}
+
+#[test]
+fn per_asset_review_fails_closed_and_removes_revoked_icons() {
+    use sha2::{Digest, Sha256};
+
+    let fixture = Fixture::new();
+    let source = "assets/upstream/fixture/svg";
+    let notice = "Fixture Author\nFixture notice, identified by its digest.\n";
+    let sha256 = |value: &str| format!("{:x}", Sha256::digest(value.as_bytes()));
+    let commit = "a".repeat(40);
+    let lock = serde_json::json!({"libraries": {"fixture": {"tag": "v1.0.0", "commit": commit}}});
+    fixture.write("icons.lock", &lock.to_string());
+    let notice_path = "assets/upstream/fixture/NOTICE";
+    fixture.write(notice_path, notice);
+    for name in ["one", "two", "ui"] {
+        fixture.write(&format!("{source}/{name}.svg"), VALID);
+    }
+    let config = CONFIG
+        .replace("assets/svg", source)
+        .replace("license = \"MIT\"", "license = \"per-asset\"");
+    let review = |rows: &[(&str, &str)]| {
+        let mut result = format!(
+            "{config}\n[packs.fixture.asset_license]\nversion = \"v1.0.0\"\ncommit = \"{commit}\"\nnotice_path = \"{notice_path}\"\nnotice_sha256 = \"{}\"\n[packs.fixture.asset_license.files]\n",
+            sha256(notice)
+        );
+        for (name, license) in rows {
+            result.push_str(&format!(
+                "\"{name}.svg\" = {{ license = \"{license}\", copyright = \"Fixture Author\", origin = \"https://example.invalid/{name}\", sha256 = \"{}\" }}\n",
+                sha256(VALID)
+            ));
+        }
+        result
+    };
+    for license in ["Fair Use", "Proprietary", "Unknown", "theSVG UI"] {
+        fixture.write("icons.toml", &review(&[("one", license)]));
+        fixture.failure(&[], "Unsupported redistribution license");
+    }
+    let approved = review(&[("one", "MIT"), ("two", "Apache-2.0")]);
+    fixture.write("icons.toml", &approved);
+    fixture.success(&[]);
+    assert!(fixture.generated("One.kt").is_file());
+    assert!(fixture.generated("Two.kt").is_file());
+    assert!(!fixture.generated("Ui.kt").exists());
+    fixture.write(
+        &format!("{source}/one.svg"),
+        &format!("{VALID}<!-- changed -->"),
+    );
+    fixture.failure(&[], "checksum changed for one.svg");
+    fixture.write(&format!("{source}/one.svg"), VALID);
+    fixture.write(
+        "icons.lock",
+        &lock.to_string().replace(&commit, &"b".repeat(40)),
+    );
+    fixture.failure(&[], "does not match locked version");
+    fixture.write("icons.lock", &lock.to_string());
+    fs::remove_file(fixture.0.join(notice_path)).unwrap();
+    fixture.failure(&[], "Missing assets/upstream/fixture/NOTICE");
+    fixture.write(notice_path, notice);
+    fixture.write("icons.toml", &review(&[("one", "CC0-1.0")]));
+    fixture.success(&[]);
+    assert!(!fixture.generated("Two.kt").exists());
+    let manifest = read(fixture.0.join("build/generated/iconkit/manifest.json"));
+    assert!(manifest.contains("CC0-1.0"));
+    assert!(!manifest.contains("two.svg"));
+}
+
+#[test]
 fn catalogs_keep_exact_versions_and_independent_thumbnails() {
     let fixture = Fixture::new();
     fixture.write(
@@ -153,6 +266,131 @@ impl Drop for Fixture {
 
 fn read(path: impl AsRef<Path>) -> String {
     fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn clip_groups_follow_paint_order_and_apply_transforms() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "assets/svg/send.svg",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <defs>
+            <clipPath id="inner"><rect x="3" y="4" width="6" height="7"/></clipPath>
+            <clipPath id="outer" transform="translate(2 1)" clip-path="url(#inner)"><rect x="1" width="18" height="18"/></clipPath>
+          </defs>
+          <g transform="translate(2 3)" clip-path="url(#outer)"><rect width="24" height="24"/></g>
+          <rect x="10" y="10" width="8" height="8"/>
+        </svg>"##,
+    );
+    fixture.failure(&[], "clipPath");
+    fixture.write("icons.toml", &format!("{CONFIG}\nallow_clip_path = true"));
+    fixture.success(&[]);
+    let code = read(fixture.generated("Send.kt"));
+    assert_eq!(code.matches("addGroup(clipPathData").count(), 2);
+    assert_eq!(code.matches("clearGroup()").count(), 2);
+    assert!(code.contains("moveTo(5f, 4f)"), "{code}");
+    let outside = code.find("moveTo(10f, 10f)").unwrap();
+    assert!(code.rfind("clearGroup()").unwrap() < outside);
+}
+
+#[test]
+fn rejects_clip_shapes_that_require_union_or_evenodd() {
+    let fixture = Fixture::new();
+    fixture.write("icons.toml", &format!("{CONFIG}\nallow_clip_path = true"));
+    for (shapes, diagnostic) in [
+        (
+            r#"<rect width="20" height="20"/><circle cx="12" cy="12" r="6"/>"#,
+            "multiple shapes",
+        ),
+        (
+            r#"<path clip-rule="evenodd" d="M0 0H24V24H0Z M6 6H18V18H6Z"/>"#,
+            "EvenOdd clipPath",
+        ),
+    ] {
+        fixture.write(
+            "assets/svg/send.svg",
+            &format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <defs><clipPath id="clip">{shapes}</clipPath></defs>
+            <rect width="24" height="24" clip-path="url(#clip)"/></svg>"##
+            ),
+        );
+        fixture.failure(&[], diagnostic);
+    }
+}
+
+#[test]
+fn generates_supported_gradients_only_in_opted_in_packs() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "assets/svg/send.svg",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <defs>
+            <linearGradient id="linear" x2="1" y2="1" gradientTransform="skewX(30)" spreadMethod="reflect">
+              <stop offset="0" stop-color="#f00"/><stop offset=".4" stop-color="#0f0" stop-opacity=".5"/>
+              <stop offset=".4" stop-color="#00f"/><stop offset="1" stop-color="#fff"/>
+            </linearGradient>
+            <radialGradient id="radial" gradientUnits="userSpaceOnUse" cx="12" cy="12" r="6">
+              <stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/>
+            </radialGradient>
+          </defs>
+          <path fill="url(#linear)" d="M0 0H24V8H0Z"/>
+          <circle fill="url(#radial)" cx="12" cy="12" r="6"/>
+        </svg>"##,
+    );
+    fixture.failure(&[], "SVG gradient");
+    fixture.write(
+        "icons.toml",
+        &CONFIG.replace(
+            "color_mode = \"monochrome\"",
+            "color_mode = \"multicolor\"\nallow_gradients = true",
+        ),
+    );
+    fixture.success(&[]);
+    let output = read(fixture.generated("Send.kt"));
+    assert!(output.contains("Brush.linearGradient("));
+    assert!(output.contains("Brush.radialGradient("));
+    assert!(output.contains("TileMode.Mirror"));
+    assert!(
+        output.contains("0.3999999f to Color(0x8000FF00)"),
+        "{output}"
+    );
+    assert!(output.contains("0.4f to Color(0xFF0000FF)"));
+}
+
+#[test]
+fn classifies_brand_icons_by_their_actual_paints() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "icons.toml",
+        &CONFIG.replace("color_mode = \"monochrome\"", "color_mode = \"multicolor\""),
+    );
+    fixture.write(
+        "assets/svg/send.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <path fill="red" fill-opacity=".5" d="M0 0H8V8Z"/>
+          <path fill="red" d="M8 8H16V16Z"/>
+        </svg>"#,
+    );
+    fixture.write(
+        "assets/svg/mixed.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <path fill="red" d="M0 0H8V8Z"/><path fill="blue" d="M8 8H16V16Z"/>
+        </svg>"#,
+    );
+    fixture.success(&[]);
+    let data = read(fixture.0.join("build/generated/iconkit/manifest.json"));
+    let manifest: serde_json::Value = serde_json::from_str(&data).unwrap();
+    let icons = manifest["icons"].as_array().unwrap();
+    assert_eq!(
+        icons.iter().find(|i| i["name"] == "Send").unwrap()["colorMode"],
+        "monochrome"
+    );
+    assert_eq!(
+        icons.iter().find(|i| i["name"] == "Mixed").unwrap()["colorMode"],
+        "multicolor"
+    );
+    assert!(read(fixture.generated("Send.kt")).contains("Color(0xFFFF0000)"));
 }
 
 #[test]

@@ -12,10 +12,10 @@ Install JDK 25, Android SDK Platform 37.2, Build Tools 37.0.0, Rust through rust
 Run the public checks used by CI:
 
 ```powershell
-pwsh -File scripts/check-phase3.ps1
+pwsh -File scripts/check-phase4.ps1
 ```
 
-The checks generate Tabler outline and filled, Lucide, and all six Phosphor weights, publish their AARs into `build/maven`, and build standalone Android consumers. They compare resvg with Android Compose, verify unused icon removal in R8 release APKs and AABs, and exercise the browser picker. Reports are available in `build/reports/iconkit`. With the local Custom assets mounted, add `-IncludePrivate` to verify both Custom styles and their private Maven publication.
+The checks generate Tabler outline and filled, Lucide, all six Phosphor weights, Lobe Icons, Devicon, both flag-icons ratios, and the reviewed theSVG assets. They publish AARs into `build/maven`, build standalone Android consumers, compare resvg with Android Compose, verify R8 removal of unused icons in release APKs and AABs, and exercise the browser picker. Reports are available in `build/reports/iconkit`. With the local Custom assets mounted, add `-IncludePrivate` to verify both Custom styles and their private Maven publication.
 
 ## Android consumption
 

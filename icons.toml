@@ -181,7 +181,7 @@ upstream = "https://github.com/phosphor-icons/core"
 # ==================== Batch 3: 多色与垂直领域 ====================
 
 [packs.lobe-icons]
-enabled = false
+enabled = true
 batch = 3
 source = "assets/upstream/lobe-icons/packages/static-svg/icons"
 include_glob = ["*-color.svg", "*.svg"]
@@ -192,13 +192,27 @@ namespace = "Lobe"
 color_mode = "multicolor"
 style = "flat"
 allow_gradients = true
-allow_non_square = false
+allow_non_square = true
+allow_clip_path = true
 license = "MIT"
 notice = "AI brand names and logos are trademarks of their respective owners."
 upstream = "https://github.com/lobehub/lobe-icons"
 
+[packs.lobe-icons.exclusions]
+"antigravity-color.svg" = "mask"
+"apertis-color.svg" = "overlapping group opacity"
+"apertis.svg" = "overlapping group opacity"
+"cogvideo.svg" = "filter"
+"cogview.svg" = "filter"
+"lobehub-color.svg" = "filter"
+"luma-color.svg" = "blend mode"
+"nova-color.svg" = "mask"
+"poolside-color.svg" = "mask"
+"poolside.svg" = "mask"
+"workbuddy-color.svg" = "mask"
+
 [packs.devicon]
-enabled = false
+enabled = true
 batch = 3
 source = "assets/upstream/devicon/icons"
 include_glob = ["**/*-original.svg", "**/*-plain.svg"]
@@ -209,28 +223,72 @@ namespace = "Devicon"
 color_mode = "multicolor"
 style = "flat"
 allow_gradients = true
-allow_non_square = false
+allow_non_square = true
+allow_clip_path = true
 license = "MIT"
 notice = "All product names, logos, and brands are property of their respective owners."
 upstream = "https://github.com/devicons/devicon"
 
+[packs.devicon.exclusions]
+"antigravity/antigravity-original.svg" = "filter"
+"argocd/argocd-original.svg" = "mask"
+"bootstrap/bootstrap-original.svg" = "filter"
+"chartjs/chartjs-plain.svg" = "blend mode"
+"clojurescript/clojurescript-plain.svg" = "blend mode"
+"cordova/cordova-original.svg" = "filter"
+"hoppscotch/hoppscotch-original.svg" = "blend mode"
+"inkscape/inkscape-original.svg" = "overlapping group opacity"
+"jekyll/jekyll-original.svg" = "mask"
+"labview/labview-original.svg" = "blend mode"
+"labview/labview-plain.svg" = "blend mode"
+"lovable/lovable-original.svg" = "filter"
+"markdown/markdown-original.svg" = "blend mode"
+"matplotlib/matplotlib-original.svg" = "dashed stroke"
+"maven/maven-original.svg" = "mask"
+"memcached/memcached-original.svg" = "mask"
+"poetry/poetry-original.svg" = "blend mode"
+"primeng/primeng-original.svg" = "mask"
+"renpy/renpy-original.svg" = "filter"
+"socketio/socketio-original.svg" = "blend mode"
+"starship/starship-original.svg" = "mask"
+"starship/starship-plain.svg" = "mask"
+"threejs/threejs-original.svg" = "blend mode"
+"towergit/towergit-original.svg" = "mask"
+"vscode/vscode-original.svg" = "mask"
+"xcode/xcode-original.svg" = "focal radial gradient"
+
 [packs.thesvg]
-enabled = false
+enabled = true
 batch = 3
 source = "assets/upstream/thesvg/public/icons"
 output_module = "modules/kit-thesvg"
 package = "com.iconkit.thesvg"
 namespace = "TheSvg"
+names = { "flag-jp/default.svg" = "Japan", "flag-de/default.svg" = "Germany", "flag-fr/default.svg" = "France" }
 color_mode = "multicolor"
 style = "flat"
 allow_gradients = true
 allow_non_square = true
+allow_clip_path = true
+default_height_dp = 24.0
 license = "per-asset"
 notice = "Brand names and logos are trademarks of their respective owners."
 upstream = "https://github.com/glincker/thesvg"
 
+[packs.thesvg.asset_license]
+version = "thesvg@4.1.1"
+commit = "0243850362d294e53c1b199e9083e4ede940d42f"
+notice_path = "assets/upstream/thesvg/THIRD_PARTY_NOTICES.md"
+notice_sha256 = "0f0ea2e6f11a9d6f0973508584961d40513641028518d5bc7da6739babbba876"
+
+[packs.thesvg.asset_license.files]
+"flag-jp/default.svg" = { license = "MIT", copyright = "Copyright (c) 2013 Panayiotis Lipiridis", origin = "https://github.com/lipis/flag-icons/blob/ac7e0eb3259eb62aa6100c435607e2fe03896a97/flags/4x3/jp.svg", sha256 = "260919c3a4de0bcf34b6d254d501c402a409553bdac949340bb0aa806d0176a8" }
+"flag-de/default.svg" = { license = "MIT", copyright = "Copyright (c) 2013 Panayiotis Lipiridis", origin = "https://github.com/lipis/flag-icons/blob/ac7e0eb3259eb62aa6100c435607e2fe03896a97/flags/4x3/de.svg", sha256 = "1fd4a7997f38a009070b3b13266f91e2fc82533e9e76c594b95b45a6eb1e546c" }
+"flag-fr/default.svg" = { license = "MIT", copyright = "Copyright (c) 2013 Panayiotis Lipiridis", origin = "https://github.com/lipis/flag-icons/blob/ac7e0eb3259eb62aa6100c435607e2fe03896a97/flags/4x3/fr.svg", sha256 = "fcce0b87a4168ff48c2da73055ba27506a925995b9d74984a3997876e88ca1d4" }
+
 [packs.flag-icons-4x3]
-enabled = false
+enabled = true
+exclusions = { "ni.svg" = "Group opacity combines overlapping fill and stroke" }
 batch = 3
 source = "assets/upstream/flag-icons/flags/4x3"
 output_module = "modules/kit-flag-icons-4x3"
@@ -246,7 +304,8 @@ license = "MIT"
 upstream = "https://github.com/lipis/flag-icons"
 
 [packs.flag-icons-1x1]
-enabled = false
+enabled = true
+exclusions = { "ni.svg" = "Group opacity combines overlapping fill and stroke" }
 batch = 3
 source = "assets/upstream/flag-icons/flags/1x1"
 output_module = "modules/kit-flag-icons-1x1"

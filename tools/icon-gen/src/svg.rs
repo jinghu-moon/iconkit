@@ -3,7 +3,10 @@ use roxmltree::{Document, Node};
 use tiny_skia_path::{PathSegment, Point, Transform};
 use usvg::{BlendMode, Group, LineCap, LineJoin, Paint, PaintOrder, Tree};
 
-use crate::config::{ColorMode, Pack, Style};
+use crate::{
+    config::{ColorMode, Pack, Style},
+    gradient::Gradient,
+};
 
 pub struct Icon {
     pub width: f32,
@@ -11,7 +14,28 @@ pub struct Icon {
     pub default_width: f32,
     pub default_height: f32,
     pub paths: Vec<Path>,
+    pub clips: Vec<(usize, Option<Vec<PathSegment>>)>,
     pub warnings: Vec<&'static str>,
+}
+
+impl Icon {
+    pub fn color_mode(&self) -> &'static str {
+        let mut paints = self.paths.iter().flat_map(|path| {
+            path.fill
+                .iter()
+                .chain(path.stroke.iter().map(|stroke| &stroke.brush))
+        });
+        let Some(first) = paints.next() else {
+            return "monochrome";
+        };
+        if first.gradient.is_some()
+            || paints.any(|paint| paint.gradient.is_some() || paint.color != first.color)
+        {
+            "multicolor"
+        } else {
+            "monochrome"
+        }
+    }
 }
 
 pub struct Path {
@@ -24,6 +48,7 @@ pub struct Path {
 pub struct Brush {
     pub color: [u8; 3],
     pub alpha: f32,
+    pub gradient: Option<Gradient>,
 }
 
 pub struct Stroke {
@@ -58,7 +83,8 @@ pub fn parse(source: &str, pack: &Pack, style: Style) -> Result<Icon> {
     );
     let scale = width / raw_width;
     let mut paths = Vec::new();
-    collect(tree.root(), scale, 1.0, &mut paths)?;
+    let mut clips = Vec::new();
+    collect(tree.root(), scale, 1.0, pack, &mut paths, &mut clips)?;
     ensure!(!paths.is_empty(), "SVG has no visible paths");
     if pack.strict_stroke_lint || pack.is_private() && style == Style::Filled {
         lint_custom(root, &paths, pack, style)?;
@@ -87,6 +113,7 @@ pub fn parse(source: &str, pack: &Pack, style: Style) -> Result<Icon> {
         default_width: default_height * width / height,
         default_height,
         paths,
+        clips,
         warnings,
     })
 }
@@ -182,12 +209,22 @@ fn check_urls(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn collect(group: &Group, scale: f32, parent_alpha: f32, output: &mut Vec<Path>) -> Result<()> {
+fn collect(
+    group: &Group,
+    scale: f32,
+    parent_alpha: f32,
+    pack: &Pack,
+    output: &mut Vec<Path>,
+    clips: &mut Vec<(usize, Option<Vec<PathSegment>>)>,
+) -> Result<()> {
     ensure!(
         group.mask().is_none() && group.filters().is_empty(),
         "Unsupported SVG composition"
     );
-    ensure!(group.clip_path().is_none(), "Unsupported SVG clipPath");
+    ensure!(
+        pack.allow_clip_path || group.clip_path().is_none(),
+        "Unsupported SVG clipPath"
+    );
     ensure!(
         group.blend_mode() == BlendMode::Normal,
         "Unsupported SVG blending"
@@ -197,13 +234,25 @@ fn collect(group: &Group, scale: f32, parent_alpha: f32, output: &mut Vec<Path>)
         return Ok(());
     }
     let start = output.len();
+    let mut clip_count = 0;
+    let mut clip = group.clip_path();
+    while let Some(path) = clip {
+        let transform = group.abs_transform().pre_concat(path.transform());
+        let mut shapes = Vec::new();
+        clip_shapes(path.root(), transform, scale, &mut shapes)?;
+        ensure!(
+            shapes.len() == 1,
+            "Unsupported clipPath with multiple shapes"
+        );
+        clips.push((start, shapes.pop()));
+        clip_count += 1;
+        clip = path.clip_path();
+    }
     for node in group.children() {
         match node {
-            usvg::Node::Group(child) => collect(child, scale, alpha, output)?,
+            usvg::Node::Group(child) => collect(child, scale, alpha, pack, output, clips)?,
             usvg::Node::Path(path) if path.is_visible() => {
-                if let Some(converted) = convert_path(path, scale, alpha)? {
-                    output.push(converted);
-                }
+                convert_path(path, scale, alpha, pack, output)?;
             }
             usvg::Node::Path(_) => {}
             _ => bail!("Unsupported SVG drawing node"),
@@ -216,64 +265,168 @@ fn collect(group: &Group, scale: f32, parent_alpha: f32, output: &mut Vec<Path>)
             "Unsupported group opacity across overlapping paint operations"
         );
     }
+    clips.extend((0..clip_count).map(|_| (output.len(), None)));
     Ok(())
 }
 
-fn convert_path(path: &usvg::Path, scale: f32, alpha: f32) -> Result<Option<Path>> {
+fn clip_shapes(
+    group: &Group,
+    transform: Transform,
+    scale: f32,
+    output: &mut Vec<Vec<PathSegment>>,
+) -> Result<()> {
+    ensure!(
+        group.clip_path().is_none(),
+        "Unsupported clipPath on a clip child"
+    );
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(child) => clip_shapes(
+                child,
+                transform.pre_concat(child.transform()),
+                scale,
+                output,
+            )?,
+            usvg::Node::Path(path) if path.is_visible() => {
+                let Some(fill) = path.fill() else { continue };
+                ensure!(
+                    fill.rule() == usvg::FillRule::NonZero,
+                    "Unsupported EvenOdd clipPath"
+                );
+                output.push(
+                    path.data()
+                        .segments()
+                        .map(|segment| map_segment(segment, transform, scale))
+                        .collect(),
+                );
+            }
+            usvg::Node::Path(_) => {}
+            _ => bail!("Unsupported clipPath drawing node"),
+        }
+    }
+    Ok(())
+}
+
+fn convert_path(
+    path: &usvg::Path,
+    scale: f32,
+    alpha: f32,
+    pack: &Pack,
+    output: &mut Vec<Path>,
+) -> Result<()> {
     let fill = path.fill().filter(|fill| fill.opacity().get() != 0.0);
     let stroke = path.stroke().filter(|stroke| stroke.opacity().get() != 0.0);
     if fill.is_none() && stroke.is_none() {
-        return Ok(None);
+        return Ok(());
     }
     ensure!(
         path.paint_order() == PaintOrder::FillAndStroke || fill.is_none() || stroke.is_none(),
         "Unsupported SVG paint-order"
     );
     let transform = path.abs_transform();
+    let x_scale = transform.sx.hypot(transform.ky);
+    let y_scale = transform.kx.hypot(transform.sy);
+    let dot = transform.sx * transform.kx + transform.ky * transform.sy;
+    let uniform = close(x_scale, y_scale) && close(dot, 0.0);
+    let mut stroke_outline = None;
     let stroke = stroke
-        .map(|stroke| -> Result<Stroke> {
+        .map(|stroke| -> Result<Option<Stroke>> {
             ensure!(
                 stroke.dasharray().is_none(),
                 "Unsupported SVG stroke-dasharray"
             );
-            let x_scale = transform.sx.hypot(transform.ky);
-            let y_scale = transform.kx.hypot(transform.sy);
-            let dot = transform.sx * transform.kx + transform.ky * transform.sy;
-            ensure!(
-                close(x_scale, y_scale) && close(dot, 0.0),
-                "Non-uniform stroke transform in SVG"
-            );
-            Ok(Stroke {
-                brush: brush(stroke.paint(), stroke.opacity().get() * alpha)?,
+            let paint = brush(
+                stroke.paint(),
+                stroke.opacity().get() * alpha,
+                transform,
+                scale,
+                pack,
+            )?;
+            if !uniform {
+                ensure!(
+                    pack.color_mode == ColorMode::Multicolor && !pack.allow_dynamic_stroke,
+                    "Non-uniform stroke transform in SVG"
+                );
+                let outline = path
+                    .data()
+                    .stroke(
+                        &stroke.to_tiny_skia(),
+                        (x_scale.max(y_scale) * scale * 8.0).max(1.0),
+                    )
+                    .context("Cannot outline SVG stroke")?;
+                stroke_outline = Some(Path {
+                    commands: outline
+                        .segments()
+                        .map(|segment| map_segment(segment, transform, scale))
+                        .collect(),
+                    fill: Some(paint),
+                    stroke: None,
+                    even_odd: false,
+                });
+                return Ok(None);
+            }
+            Ok(Some(Stroke {
+                brush: paint,
                 width: stroke.width().get() * x_scale * scale,
                 cap: stroke.linecap(),
                 join: stroke.linejoin(),
                 miter: stroke.miterlimit().get(),
-            })
+            }))
         })
-        .transpose()?;
+        .transpose()?
+        .flatten();
     let commands = path
         .data()
         .segments()
         .map(|segment| map_segment(segment, transform, scale))
         .collect();
-    Ok(Some(Path {
-        commands,
-        fill: fill
-            .map(|fill| brush(fill.paint(), fill.opacity().get() * alpha))
-            .transpose()?,
-        stroke,
-        even_odd: fill.is_some_and(|fill| fill.rule() == usvg::FillRule::EvenOdd),
-    }))
+    if fill.is_some() || stroke.is_some() {
+        output.push(Path {
+            commands,
+            fill: fill
+                .map(|fill| {
+                    brush(
+                        fill.paint(),
+                        fill.opacity().get() * alpha,
+                        transform,
+                        scale,
+                        pack,
+                    )
+                })
+                .transpose()?,
+            stroke,
+            even_odd: fill.is_some_and(|fill| fill.rule() == usvg::FillRule::EvenOdd),
+        });
+    }
+    output.extend(stroke_outline);
+    Ok(())
 }
 
-fn brush(paint: &Paint, alpha: f32) -> Result<Brush> {
+fn brush(
+    paint: &Paint,
+    alpha: f32,
+    transform: Transform,
+    scale: f32,
+    pack: &Pack,
+) -> Result<Brush> {
     match paint {
         Paint::Color(color) => Ok(Brush {
             color: [color.red, color.green, color.blue],
             alpha,
+            gradient: None,
         }),
-        _ => bail!("Unsupported SVG gradient or pattern"),
+        Paint::LinearGradient(_) | Paint::RadialGradient(_) => {
+            ensure!(
+                pack.allow_gradients && pack.color_mode == ColorMode::Multicolor,
+                "SVG gradient requires a multicolor pack with allow_gradients"
+            );
+            Ok(Brush {
+                color: [0; 3],
+                alpha,
+                gradient: Some(Gradient::from_paint(paint, transform, scale)?),
+            })
+        }
+        Paint::Pattern(_) => bail!("Unsupported SVG pattern"),
     }
 }
 

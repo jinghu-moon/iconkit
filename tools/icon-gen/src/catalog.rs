@@ -122,7 +122,8 @@ pub fn export(root: &Path, version: &str, internal: bool) -> Result<()> {
             entries.push(json!({
                 "iconId": icon.icon_id, "name": icon.name, "style": icon.style,
                 "kotlinReference": icon.kotlin_reference, "imports": icon.imports,
-                "thumbnail": thumb, "keywords": icon.keywords,
+                "thumbnail": thumb, "keywords": icon.keywords, "assetLicense": icon.asset_license,
+                "colorMode": icon.color_mode,
             }));
         }
         if let Some(path) = license_path(&root, pack)? {
@@ -140,7 +141,7 @@ pub fn export(root: &Path, version: &str, internal: bool) -> Result<()> {
             stage.path().join("index.json"),
             serde_json::to_vec(&json!({
                 "schemaVersion": 1, "group": GROUP, "artifact": artifact, "version": version,
-                "license": pack.license, "icons": entries,
+                "license": pack.license, "notice": pack.notice, "licenseReview": pack.asset_license, "icons": entries,
             }))?,
         )?;
         staged.push((destination, Some(stage)));

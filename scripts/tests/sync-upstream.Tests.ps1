@@ -92,7 +92,22 @@ exit $LASTEXITCODE
         throw 'Asset checksum did not change'
     }
     Require-Equal $other.commit $updated.libraries.lucide.commit
-    Write-Host 'Tabler synchronization fixtures passed.'
+
+    $staticAssets = Join-Path $upstream 'packages/static-svg/icons'
+    New-Item -ItemType Directory -Force -Path $staticAssets | Out-Null
+    Set-Content -LiteralPath (Join-Path $staticAssets 'example.svg') -Value '<svg/>'
+    Invoke-FixtureGit @('-C', $upstream, 'add', 'packages')
+    Invoke-FixtureGit @('-C', $upstream, '-c', 'user.name=IconKit Tests', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'static icon package')
+    $staticCommit = Invoke-FixtureGit @('-C', $upstream, 'rev-parse', 'HEAD')
+    foreach ($tag in '@lobehub/icons-static-svg@1.2.0', '@lobehub/icons-static-svg@1.10.0', '@lobehub/icons-static-svg@2.0.0-rc.1', '@lobehub/icons-vue@8.0.0', 'v10.0.0') {
+        Invoke-FixtureGit @('-C', $upstream, 'tag', $tag)
+    }
+    $env:GIT_CONFIG_VALUE_0 = 'https://github.com/lobehub/lobe-icons.git'
+    Run-Sync @('-lib', 'lobe-icons', '-Sparse', '-Update')
+    $lobe = (Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json).libraries.'lobe-icons'
+    Require-Equal '@lobehub/icons-static-svg@1.10.0' $lobe.tag
+    Require-Equal $staticCommit $lobe.commit
+    Write-Host 'Tabler and Lobe synchronization fixtures passed.'
 } finally {
     foreach ($name in $variables) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $root -Recurse -Force

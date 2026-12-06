@@ -2,6 +2,7 @@ package com.iconkit.regression
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -18,16 +19,17 @@ import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assert.assertNotEquals
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 
-internal class PixelSnapshots {
+internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
     private lateinit var frame: BufferedImage
 
     val paparazzi = Paparazzi(
         deviceConfig = DeviceConfig.PIXEL_5.copy(
             density = Density.MEDIUM,
-            screenWidth = 512,
-            screenHeight = 512,
+            screenWidth = 512 * samplesPerAxis,
+            screenHeight = 512 * samplesPerAxis,
             softButtons = false,
         ),
         renderingMode = SessionParams.RenderingMode.SHRINK,
@@ -45,37 +47,57 @@ internal class PixelSnapshots {
         },
     )
 
-    fun check(name: String, icon: ImageVector, relative: String, iconId: String? = null, stroke: Double? = null) {
-        val width = (icon.defaultWidth.value * 8).toInt()
-        val height = (icon.defaultHeight.value * 8).toInt()
+    fun check(
+        name: String,
+        icon: ImageVector,
+        relative: String,
+        iconId: String? = null,
+        stroke: Double? = null,
+        displayHeight: Float = icon.defaultHeight.value,
+        tint: Color? = null,
+    ) {
+        val height = (displayHeight * 8).roundToInt()
+        val width = (height * icon.defaultWidth.value / icon.defaultHeight.value).roundToInt()
         val root = File(requireNotNull(System.getProperty("iconkit.root")))
         val executable = requireNotNull(System.getProperty("iconkit.generator"))
         val directory = File(requireNotNull(System.getProperty("iconkit.pixelReports")), name)
         directory.mkdirs()
         val reference = File(directory, "reference.png")
-        val source = File(root, relative)
-        val process = ProcessBuilder(executable, "render-ref", source.path, reference.path, "--width", "$width", "--height", "$height")
+        val rawReference = if (samplesPerAxis == 1) reference else File(directory, "reference-samples.png")
+        val original = File(relative).let { if (it.isAbsolute) it else File(root, relative) }
+        val source = if (tint == null) original else File(directory, "tinted.svg").apply {
+            val svg = original.readText()
+            check("fill=\"currentColor\"" in svg)
+            writeText(svg.replace("fill=\"currentColor\"", "fill=\"#00cc77\""))
+        }
+        val renderWidth = width * samplesPerAxis
+        val renderHeight = height * samplesPerAxis
+        val process = ProcessBuilder(executable, "render-ref", source.path, rawReference.path, "--width", "$renderWidth", "--height", "$renderHeight")
             .redirectErrorStream(true)
             .start()
         val diagnostics = process.inputStream.bufferedReader().use { it.readText() }
         check(process.waitFor() == 0) { diagnostics }
-        val referenceFrame = renderOnBackground(ImageIO.read(reference))
+        val referenceFrame = averageSamples(renderOnBackground(ImageIO.read(rawReference)), samplesPerAxis)
         ImageIO.write(referenceFrame, "png", reference)
         paparazzi.snapshot(name = name) {
-            ColorIcon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.requiredSize(width.dp, height.dp).background(Color(0xff303030)),
-            )
+            val bounds = Modifier.requiredSize(renderWidth.dp, renderHeight.dp).background(Color(0xff303030))
+            if (tint == null) ColorIcon(icon, contentDescription = null, modifier = bounds)
+            else Icon(icon, contentDescription = null, modifier = bounds, tint = tint)
         }
 
-        ImageIO.write(frame, "png", File(directory, "compose.png"))
-        val diff = comparePixels(referenceFrame, frame)
+        if (samplesPerAxis > 1) ImageIO.write(frame, "png", File(directory, "compose-samples.png"))
+        check(frame.width == renderWidth && frame.height == renderHeight) {
+            "Expected a ${renderWidth}×${renderHeight} screenshot, received ${frame.width}×${frame.height}"
+        }
+        val composeFrame = averageSamples(frame, samplesPerAxis)
+        ImageIO.write(composeFrame, "png", File(directory, "compose.png"))
+        val diff = comparePixels(referenceFrame, composeFrame)
         ImageIO.write(diff.image, "png", File(directory, "diff.png"))
         val report = JSONObject()
             .put("id", name).put("width", width).put("height", height).put("scale", 8)
             .put("background", "#303030").put("environment", "Paparazzi · Pixel 5 · mdpi")
             .put("differentPixels", diff.differences).put("diffRatio", diff.ratio).put("status", diff.status)
+            .put("samplesPerAxis", samplesPerAxis)
         if (stroke != null) report.put("stroke", stroke)
         if (iconId != null) {
             val internal = iconId.startsWith("custom/")
@@ -91,6 +113,33 @@ internal class PixelSnapshots {
         }
         File(directory, "result.json").writeText(report.toString() + "\n")
         assertNotEquals("See $directory (diff ratio ${diff.ratio})", "fail", diff.status)
+    }
+
+    private fun averageSamples(image: BufferedImage, scale: Int): BufferedImage {
+        if (scale == 1) return image
+        require(image.width % scale == 0 && image.height % scale == 0)
+        val result = BufferedImage(image.width / scale, image.height / scale, BufferedImage.TYPE_INT_RGB)
+        val samples = scale * scale
+        for (y in 0 until result.height) {
+            for (x in 0 until result.width) {
+                var red = 0
+                var green = 0
+                var blue = 0
+                for (dy in 0 until scale) {
+                    for (dx in 0 until scale) {
+                        val rgb = image.getRGB(x * scale + dx, y * scale + dy)
+                        red += rgb ushr 16 and 0xff
+                        green += rgb ushr 8 and 0xff
+                        blue += rgb and 0xff
+                    }
+                }
+                val r = (red + samples / 2) / samples
+                val g = (green + samples / 2) / samples
+                val b = (blue + samples / 2) / samples
+                result.setRGB(x, y, (r shl 16) or (g shl 8) or b)
+            }
+        }
+        return result
     }
 
     private fun renderOnBackground(image: BufferedImage): BufferedImage {

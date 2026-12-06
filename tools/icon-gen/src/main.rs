@@ -1,7 +1,9 @@
+mod asset_license;
 mod catalog;
 mod changes;
 mod config;
 mod generate;
+mod gradient;
 mod kotlin;
 mod overrides;
 mod reference;

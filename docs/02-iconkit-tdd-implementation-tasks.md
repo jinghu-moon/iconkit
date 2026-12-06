@@ -197,37 +197,39 @@ flowchart LR
 
 ## 7. Phase 4 · 多色、品牌与旗帜
 
-### [ ] P4-01 多色与渐变模型（依赖 P1-03、P1-07a、P2-03）
+### [x] P4-01 多色与渐变模型（依赖 P1-03、P1-07a、P2-03）
 
 - **RED** 覆盖多色路径、路径顺序、重复及半透明 color stops、线性/径向渐变、`userSpaceOnUse`、`objectBoundingBox`、节点与渐变 transform、spread 方法和越界裁切。用椭圆渐变、偏心径向渐变、非等比描边变换及组合透明度建立正反例。
 - **GREEN** 显式映射可等价表达的 SVG 渐变到 `Brush`。对无法保持视觉的形态输出可定位失败或按 pack 规则排除。验证 Android 上标准 `Icon` tint 可用于单色，`ColorIcon` 保留多色。
 - **REFACTOR** 用 Android Compose 与 resvg 对照验证变换和透明度，再整理空间变换与颜色表示的共享逻辑。
 
-### [ ] P4-02 Lobe Icons 与 Devicon（依赖 P4-01）
+### [x] P4-02 Lobe Icons 与 Devicon（依赖 P4-01）
 
 - **RED** 验证 Lobe 静态 SVG 包的稳定 tag 选择，fixture 包含仓库级 Vue Release、预发布 tag 和多个静态 SVG 版本。覆盖 Lobe mono/color、渐变和组合版排除，以及 Devicon `original/plain`、`wordmark` 排除和 `line` 变体策略。断言筛选、同名冲突与许可来源。
 - **GREEN** 从 `assets/upstream/lobe-icons/packages/static-svg/icons`、`assets/upstream/devicon/icons` 接入，并生成显式排除报告。按变体验证色彩模式与 `Icon` / `ColorIcon` 调用。对 Lobe 使用静态 SVG 包的 tag。
 - **REFACTOR** 复用 glob 与变体分类逻辑，保存明确的收录原因、受限素材排除原因和具有多色渐变的真实基线。
 
-### [ ] P4-03 theSVG 逐项授权和渐进接入（依赖 P4-01）
+### [x] P4-03 theSVG 逐项授权和渐进接入（依赖 P4-01）
 
 - **RED** 用许可 fixture 验证有据可查的 MIT、Apache-2.0、CC0 项目，逐项检查所需声明。测试 `Fair Use`、`Proprietary`、未知授权、许可变化及专门许可的 UI 图标不会进入生成源码、示例与 Maven 产物。
 - **GREEN** 在 `assets/upstream/thesvg/public/icons` 上建立逐图标收录清单，记录源路径、正式版本与 commit、版权、许可及声明文件。只收录已核实可再分发的资产。发布前复查品牌指南与第三方来源声明。
 - **REFACTOR** 把授权分类和 SVG 特性分类独立测试，按清单扩容，停用或删除条目时同时清理 catalog 和快照。
 
-### [ ] P4-04 flag-icons、非方形与 clipPath（依赖 P4-01）
+### [x] P4-04 flag-icons、非方形与 clipPath（依赖 P4-01）
 
 - **RED** 验证 `4:3` 和 `1:1` 独立编译。覆盖 `640×480 → 32.dp × 24.dp`、`512×512 → 24.dp × 24.dp`，缩放后比例与旗面构图一致。裁切样例覆盖嵌套、路径变换、多个裁切形状及填充规则。对无法表达的裁切语义测试拒绝。
 - **GREEN** 配置 `assets/upstream/flag-icons/flags/{4x3,1x1}`。将支持的 clipPath 映射为保留语义的 Compose group。使用复杂国徽做 Android Compose 与 resvg 像素对照，每个包包含上游 MIT 文本。
-- **REFACTOR** 共享常规 viewport 与裁切代码。用多尺寸截图检查 4:3 宽高比和边缘裁切。
+- **REFACTOR** 共享常规 viewport 与裁切代码。用多尺寸截图检查 4:3 宽高比和边缘裁切。旗帜和品牌样本两侧同时使用三倍超采样，平均还原至 `8×` 画布，以 P1-07a 的门限和分母进行比较，保留原始截图。
 
-### [ ] P4-05 优化与 JVM 方法上限（依赖 P4-01、P4-04）
+### [x] P4-05 优化与 JVM 方法上限（依赖 P4-01、P4-04）
 
 - **RED** 固定未优化渲染基线。测试临界精度、0.01 微偏移、透明重叠与 `EvenOdd` 镂空。分别构造需分段的一条长路径和含数百至数千条短路径的图标。对短路径用交错填充与裁切组验证绘制顺序、群组作用域与 JVM 方法的 `Code` 长度。
 - **GREEN** 验证等价后启用 H/V 简写和数值格式优化。长路径用 `PathBuilder` helper 在同一条路径追加指令。大量短路径用 `ImageVector.Builder` helper 按绘制顺序追加，保留各路径与 group 裁切边界。以默认 400 指令作为拆分起点，检查实际编译与 helper 字节码大小。仅在能保持绘制等价时合并路径。
 - **REFACTOR** 将优化前后的像素回归和 Kotlin 体积纳入构建报告。调整阈值或优化策略时保持 API 快照与所有渲染基线通过。
 
 **阶段出口**：Lobe、Devicon、theSVG 和两种旗帜比例均有可消费的 Android AAR。许可清单与产物逐项对应。最复杂样本通过 JVM 方法长度和像素检查。
+
+**验证记录。** `pwsh -File scripts/check-phase4.ps1 -IncludePrivate` 执行 Phase 0–4 回归。新增 Lobe 621 枚、Devicon 1,060 枚、两种旗帜比例各 270 枚以及逐项审核的 theSVG 旗帜 3 枚。检查各包的 AAR、源码包、POM 和许可声明，并在仓库外 Android 工程消费五个新包。OpenAI 和 Bing 的单色与多色分类在清单和选图目录中一致。伯利兹和墨西哥样本的最大 JVM 方法为 7,648 字节。合成图标验证长路径和多路径 helper、裁切顺序、半透明叠加和 EvenOdd 镂空，优化前后为零像素差，Kotlin 源码从 258,966 字节降至 199,736 字节。阶段报告位于 `build/reports/iconkit/phase4/`，优化对照位于像素报告的 `generated-shape/optimization.json`。
 
 ## 8. Phase 5 · CI 全量回归、公开发布与动态扩展
 
