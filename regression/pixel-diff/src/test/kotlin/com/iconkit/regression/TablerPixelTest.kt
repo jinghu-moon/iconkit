@@ -25,18 +25,18 @@ class TablerPixelTest {
     @Test
     fun comparesOutlineAndDynamicDefault() {
         val icons = KitIcons.Tabler.Outline
-        snapshots.check("tabler-outline-send", icons.Send, "assets/upstream/tabler/icons/outline/send.svg")
-        snapshots.check("tabler-dynamic-send", icons.Send(2f), "assets/upstream/tabler/icons/outline/send.svg")
+        snapshots.check("tabler-outline-send", icons.Send, "assets/upstream/tabler/icons/outline/send.svg", "tabler-outline/outline/Send")
+        snapshots.check("tabler-dynamic-send", icons.Send(2f), "assets/upstream/tabler/icons/outline/send.svg", "tabler-outline/outline/Send", stroke = 2.0)
     }
 
     @Test
     fun comparesFilled() {
-        snapshots.check("tabler-filled-home", KitIcons.Tabler.Filled.Home, "assets/upstream/tabler/icons/filled/home.svg")
+        snapshots.check("tabler-filled-home", KitIcons.Tabler.Filled.Home, "assets/upstream/tabler/icons/filled/home.svg", "tabler-filled/filled/Home")
     }
 
     @Test
     fun preservesMicroOffset() {
-        snapshots.check("tabler-outline-adjustments-question", KitIcons.Tabler.Outline.AdjustmentsQuestion, "assets/upstream/tabler/icons/outline/adjustments-question.svg")
+        snapshots.check("tabler-outline-adjustments-question", KitIcons.Tabler.Outline.AdjustmentsQuestion, "assets/upstream/tabler/icons/outline/adjustments-question.svg", "tabler-outline/outline/AdjustmentsQuestion")
     }
 
     @Test

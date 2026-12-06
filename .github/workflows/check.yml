@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  phase1:
+  phase2:
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -19,21 +19,34 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: npm
+          cache-dependency-path: preview/web-host/package-lock.json
       - name: Install Android SDK
         shell: pwsh
         run: |
           & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-37.2" "build-tools;37.0.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Verify generation, Android rendering, and R8
+      - name: Install Chromium
+        working-directory: preview/web-host
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npx playwright install chromium
+      - name: Verify Android packs, rendering, R8, and the web picker
         shell: pwsh
-        run: ./scripts/check-phase1.ps1
+        run: ./scripts/check-phase2.ps1
       - name: Upload build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phase1-evidence
+          name: phase2-evidence
           path: |
             build/reports/iconkit/phase0
             build/reports/iconkit/phase1
+            build/reports/iconkit/phase2
+            preview/web-host/test-results
             regression/pixel-diff/build/reports/paparazzi
             regression/pixel-diff/build/reports/iconkit/pixels

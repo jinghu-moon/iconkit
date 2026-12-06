@@ -128,6 +128,24 @@ val generateCustomIcons = tasks.register<Exec>("generateCustomIcons") {
     outputs.dir(generated.map { it.dir("internal") })
 }
 
+tasks.register<Exec>("exportIconCatalog") {
+    group = "iconkit"
+    description = "Exports the complete versioned catalog for the public packs."
+    dependsOn(generateIcons)
+    workingDir = projectRoot.asFile
+    commandLine(generator.asFile, "catalog", "--version", iconkitVersion)
+}
+
+if (providers.gradleProperty("iconkitPrivate").orNull == "true") {
+    tasks.register<Exec>("exportPrivateIconCatalog") {
+        group = "iconkit"
+        description = "Exports the complete versioned catalog for private Custom icons."
+        dependsOn(generateCustomIcons)
+        workingDir = projectRoot.asFile
+        commandLine(generator.asFile, "catalog", "--version", iconkitVersion, "--include-private")
+    }
+}
+
 configure(publicPacks + subprojects.filter { it.name == "kit-custom" }) {
     pluginManager.withPlugin("com.android.library") {
         val pack = project.name.removePrefix("kit-")

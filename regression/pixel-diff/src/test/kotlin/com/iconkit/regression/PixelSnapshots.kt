@@ -17,6 +17,7 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assert.assertNotEquals
+import org.json.JSONObject
 
 
 internal class PixelSnapshots {
@@ -44,7 +45,7 @@ internal class PixelSnapshots {
         },
     )
 
-    fun check(name: String, icon: ImageVector, relative: String) {
+    fun check(name: String, icon: ImageVector, relative: String, iconId: String? = null, stroke: Double? = null) {
         val width = (icon.defaultWidth.value * 8).toInt()
         val height = (icon.defaultHeight.value * 8).toInt()
         val root = File(requireNotNull(System.getProperty("iconkit.root")))
@@ -71,9 +72,24 @@ internal class PixelSnapshots {
         ImageIO.write(frame, "png", File(directory, "compose.png"))
         val diff = comparePixels(referenceFrame, frame)
         ImageIO.write(diff.image, "png", File(directory, "diff.png"))
-        File(directory, "result.json").writeText(
-            """{"id":"$name","width":$width,"height":$height,"scale":8,"background":"#303030","differentPixels":${diff.differences},"diffRatio":${diff.ratio},"status":"${diff.status}"}""" + "\n",
-        )
+        val report = JSONObject()
+            .put("id", name).put("width", width).put("height", height).put("scale", 8)
+            .put("background", "#303030").put("environment", "Paparazzi · Pixel 5 · mdpi")
+            .put("differentPixels", diff.differences).put("diffRatio", diff.ratio).put("status", diff.status)
+        if (stroke != null) report.put("stroke", stroke)
+        if (iconId != null) {
+            val internal = iconId.startsWith("custom/")
+            val manifestPath = if (internal) "internal/manifest.json" else "manifest.json"
+            val manifest = JSONObject(File(root, "build/generated/iconkit/$manifestPath").readText())
+            val icons = manifest.getJSONArray("icons")
+            val entry = (0 until icons.length()).asSequence().map(icons::getJSONObject)
+                .first { it.getString("iconId") == iconId }
+            check(entry.getString("source") == relative)
+            report.put("iconId", iconId).put("sourceSha", entry.getString("sourceSha"))
+            val library = relative.removePrefix("assets/upstream/").substringBefore('/')
+            report.put("version", manifest.optJSONObject("upstream")?.optJSONObject(library)?.optString("tag").orEmpty())
+        }
+        File(directory, "result.json").writeText(report.toString() + "\n")
         assertNotEquals("See $directory (diff ratio ${diff.ratio})", "fail", diff.status)
     }
 

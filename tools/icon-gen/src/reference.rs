@@ -4,6 +4,15 @@ use anyhow::{Context, Result, ensure};
 use resvg::tiny_skia::{Pixmap, Transform};
 use usvg::Tree;
 
+pub fn thumbnail(svg: &[u8], output: &Path) -> Result<()> {
+    let tree = Tree::from_data(svg, &usvg::Options::default()).context("Parse thumbnail SVG")?;
+    let size = tree.size();
+    let scale = 72.0 / size.width().max(size.height());
+    let width = (size.width() * scale).round().max(1.0) as u32;
+    let height = (size.height() * scale).round().max(1.0) as u32;
+    save(&tree, output, width, height, scale)
+}
+
 pub fn render(source: &Path, output: &Path, width: u32, height: u32) -> Result<()> {
     ensure!(
         (1..=4096).contains(&width) && (1..=4096).contains(&height),
@@ -17,9 +26,13 @@ pub fn render(source: &Path, output: &Path, width: u32, height: u32) -> Result<(
         (scale - height as f32 / size.height()).abs() < 0.001,
         "Reference and output canvas ratios differ"
     );
+    save(&tree, output, width, height, scale)
+}
+
+fn save(tree: &Tree, output: &Path, width: u32, height: u32, scale: f32) -> Result<()> {
     let mut image = Pixmap::new(width, height).context("Allocate reference canvas")?;
     resvg::render(
-        &tree,
+        tree,
         Transform::from_scale(scale, scale),
         &mut image.as_mut(),
     );

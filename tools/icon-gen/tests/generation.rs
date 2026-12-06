@@ -48,8 +48,12 @@ impl Fixture {
     }
 
     fn run(&self, additional: &[&str]) -> Output {
+        self.command("generate", additional)
+    }
+
+    fn command(&self, command: &str, additional: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_icon-gen"))
-            .arg("generate")
+            .arg(command)
             .arg("--project-root")
             .arg(&self.0)
             .args(additional)
@@ -81,6 +85,64 @@ impl Fixture {
     fn generated(&self, name: &str) -> PathBuf {
         self.output().join("kotlin/com/iconkit/fixture").join(name)
     }
+}
+
+#[test]
+fn catalogs_keep_exact_versions_and_independent_thumbnails() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "icons.toml",
+        &CONFIG.replace(
+            "license = \"MIT\"",
+            "license = \"MIT\"\nallow_non_square = true",
+        ),
+    );
+    fixture.write(
+        "assets/svg/wide.svg",
+        &VALID.replace("0 0 24 24", "0 0 48 24"),
+    );
+    fixture.success(&[]);
+    let coordinate = fixture
+        .0
+        .join("build/generated/iconkit/catalog/v1/io.github.jinghu-moon/iconkit-fixture");
+    let export = |version| {
+        let result = fixture.command("catalog", &["--version", version]);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    export("1.0.0");
+    let previous = read(coordinate.join("1.0.0/index.json"));
+    assert!(previous.contains("fixture/outline/Send"));
+    assert!(previous.contains("fixture/outline/Wide"));
+    let png = fs::read(coordinate.join("1.0.0/thumbs/outline_Wide.png")).unwrap();
+    assert_eq!(&png[16..24], &[0, 0, 0, 72, 0, 0, 0, 36]);
+    let stale = fixture.command("catalog", &["--version", "../invalid"]);
+    assert!(!stale.status.success());
+    fs::remove_file(fixture.0.join("assets/svg/send.svg")).unwrap();
+    let stale = fixture.command("catalog", &["--version", "1.0.0"]);
+    assert!(!stale.status.success());
+    assert_eq!(read(coordinate.join("1.0.0/index.json")), previous);
+    fixture.success(&[]);
+    export("1.0.1");
+    assert_eq!(read(coordinate.join("1.0.0/index.json")), previous);
+    let latest = read(coordinate.join("1.0.1/index.json"));
+    assert!(!latest.contains("fixture/outline/Send"));
+    let registry = fixture.command("registry", &[]);
+    assert!(
+        registry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&registry.stderr)
+    );
+    let index = read(
+        fixture
+            .0
+            .join("sample/build/generated/iconkit/assets/iconkit-index.json"),
+    );
+    assert!(index.contains("fixture/outline/Wide"));
+    assert!(!index.contains("fixture/outline/Send"));
 }
 
 impl Drop for Fixture {

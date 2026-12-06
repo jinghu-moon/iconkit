@@ -31,20 +31,31 @@ struct Entry {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Metadata {
-    icon_id: String,
-    pack: String,
-    style: String,
-    name: String,
-    source: String,
-    namespace: String,
-    kotlin_reference: String,
-    imports: Vec<String>,
-    viewport: [f32; 2],
-    default_size: [f32; 2],
-    source_sha: String,
-    dynamic_stroke: bool,
-    override_target: Option<String>,
+pub struct Metadata {
+    pub icon_id: String,
+    pub pack: String,
+    pub style: String,
+    pub name: String,
+    pub source: String,
+    pub namespace: String,
+    pub kotlin_reference: String,
+    pub imports: Vec<String>,
+    pub viewport: [f32; 2],
+    pub default_size: [f32; 2],
+    pub source_sha: String,
+    pub dynamic_stroke: bool,
+    pub override_target: Option<String>,
+    pub color_mode: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+}
+
+pub fn manifest_path(root: &Path, config: &Config, internal: bool) -> Result<PathBuf> {
+    Ok(root.join(if internal {
+        Path::new("build/generated/iconkit/internal/manifest.json")
+    } else {
+        config::relative(&config.global.manifest_output)?
+    }))
 }
 
 pub struct Input {
@@ -136,7 +147,7 @@ struct PendingPack {
     refresh: bool,
 }
 
-fn publish(base: &Path, changes: &[(PathBuf, Option<&Path>)]) -> Result<()> {
+pub fn publish(base: &Path, changes: &[(PathBuf, Option<&Path>)]) -> Result<()> {
     let backup = tempfile::tempdir_in(base)?;
     let mut applied = Vec::new();
     for (index, (destination, staged)) in changes.iter().enumerate() {
@@ -380,7 +391,7 @@ fn globs(patterns: &[String]) -> Result<GlobSet> {
     Ok(builder.build()?)
 }
 
-fn license_path(root: &Path, pack: &Pack) -> Result<Option<PathBuf>> {
+pub fn license_path(root: &Path, pack: &Pack) -> Result<Option<PathBuf>> {
     if pack.is_private() {
         return Ok(None);
     }
@@ -473,6 +484,12 @@ fn metadata(
             && input.style == Style::Outline
             && icon.paths.iter().any(|p| p.stroke.is_some()),
         override_target: input.override_target.clone(),
+        color_mode: match pack.color_mode {
+            config::ColorMode::Monochrome => "monochrome",
+            config::ColorMode::Multicolor => "multicolor",
+        }
+        .into(),
+        keywords: Vec::new(),
     }
 }
 
@@ -491,11 +508,7 @@ fn stage_manifest(
     include_private: bool,
     outputs: &[PendingPack],
 ) -> Result<(PathBuf, tempfile::NamedTempFile)> {
-    let destination = if include_private {
-        base.join("manifest.json")
-    } else {
-        root.join(config::relative(&config.global.manifest_output)?)
-    };
+    let destination = manifest_path(root, config, include_private)?;
     let parent = destination
         .parent()
         .context("Manifest output has no parent")?;

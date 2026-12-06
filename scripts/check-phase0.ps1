@@ -46,7 +46,9 @@ try {
     }
 
     $gradleLog = Join-Path $reports 'android.log'
-    Invoke-Check $wrapper @('--console=plain', ':sample:assembleDebug', ':pixel-diff:testDebugUnitTest', 'publishAllPublicationsToIconkitRepository') $gradleLog
+    $publish = @('kit-core', 'kit-tabler-outline', 'kit-tabler-filled') |
+        ForEach-Object { ":${_}:publishAllPublicationsToIconkitRepository" }
+    Invoke-Check $wrapper (@('--console=plain', ':sample:assembleDebug', ':pixel-diff:testDebugUnitTest') + $publish) $gradleLog
     Assert-GradleTask $gradleLog ':sample:assembleDebug'
     Assert-EvidenceFile (Join-Path $root 'sample/build/outputs/apk/debug/sample-debug.apk')
     foreach ($module in @('kit-core', 'kit-tabler-outline', 'kit-tabler-filled')) {

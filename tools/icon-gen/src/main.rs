@@ -1,9 +1,11 @@
+mod catalog;
 mod changes;
 mod config;
 mod generate;
 mod kotlin;
 mod overrides;
 mod reference;
+mod registry;
 mod svg;
 
 use std::{path::PathBuf, process::ExitCode};
@@ -19,6 +21,22 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    Catalog {
+        #[arg(long, default_value = ".")]
+        project_root: PathBuf,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        include_private: bool,
+    },
+    Registry {
+        #[arg(long, default_value = ".")]
+        project_root: PathBuf,
+        #[arg(long)]
+        include_private: bool,
+        #[arg(long, value_delimiter = ',')]
+        packs: Vec<String>,
+    },
     Compare {
         before: PathBuf,
         after: PathBuf,
@@ -43,6 +61,16 @@ enum Command {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
+        Some(Command::Catalog {
+            project_root,
+            version,
+            include_private,
+        }) => catalog::export(&project_root, &version, include_private),
+        Some(Command::Registry {
+            project_root,
+            include_private,
+            packs,
+        }) => registry::export(&project_root, include_private, &packs),
         Some(Command::Compare { before, after }) => changes::report(&before, &after),
         Some(Command::Generate {
             project_root,

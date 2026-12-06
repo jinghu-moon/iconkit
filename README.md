@@ -38,6 +38,34 @@ import com.iconkit.tabler.outline.Send
 val send = KitIcons.Tabler.Outline.Send
 ```
 
+### Browse icons from an Android app project
+
+For a local test, publish the picker and export the catalog from the IconKit checkout:
+
+```powershell
+.\gradlew.bat :iconkit-picker:publishAllPublicationsToIconkitRepository exportIconCatalog
+```
+
+Add the same local Maven repository to the app project's `pluginManagement.repositories` and apply this plugin in the Android app module:
+
+```kotlin
+plugins {
+    id("io.github.jinghu-moon.iconkit-picker") version "0.1.0-SNAPSHOT"
+}
+```
+
+Run the picker from the consuming Android project:
+
+```powershell
+.\gradlew.bat :app:iconkitPicker -PiconkitPickerCatalogDir=D:/path/to/IconKit/build/generated/iconkit
+```
+
+The picker binds to `127.0.0.1`, prints a URL, and opens it in the default browser when supported. Stop it with Ctrl+C. It searches every icon in the resolved pack versions and requests thumbnails as you browse. Supply `-PiconkitPickerConfiguration=demoReleaseRuntimeClasspath` when the app uses that flavor's classpath. For a private Custom pack, export with `-PiconkitPrivate=true exportPrivateIconCatalog` and point the picker at `build/generated/iconkit/internal`.
+
+### Android preview
+
+Run `:sample:assembleDebug` to build the preview with Android rendering and pixel reports. Select packs with `-PiconkitSamplePacks=tabler-outline,tabler-filled`. Add `-PiconkitPrivate=true` to include locally mounted Custom assets in the default preview.
+
 The verified baseline uses Gradle 9.8.1, AGP 9.4.1, Kotlin and Compose compiler 2.5.0, Compose BOM 2026.12.00, and Paparazzi 2.0.0-alpha05.1. It uses `minSdk 24`, `compileSdk 37.2`, `targetSdk 37`, and Java 17 bytecode. The current Compose dependencies declare a minimum compile SDK of 37.1.
 
 ## Upstream assets

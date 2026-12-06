@@ -137,43 +137,45 @@ flowchart LR
 
 ## 5. Phase 2 · 网页选图与 Android 验收
 
-### [ ] P2-01 图标清单和调试索引（依赖 P1-04a、P1-05、P1-06）
+### [x] P2-01 图标清单和调试索引（依赖 P1-04a、P1-05、P1-06）
 
 - **RED** 对启用的 pack 比较 Kotlin、manifest 与调试索引的 iconId 集合。覆盖同名不同样式、未知 ID、删图、禁用 pack 和失败后重跑。加入私有条目，验证索引按构建范围隔离。
 - **GREEN** 从同一生成结果写入 `build/generated/iconkit/manifest.json` 与 `sample` 的调试索引。清单记录 pack、样式、iconId、来源版本与相对路径、viewport、默认尺寸、颜色模式、描边能力及 Kotlin 引用。示例范围按 pack 配置，内部构建可启用私有 Custom。
 - **REFACTOR** 复用 P1-04a 的增删测试。校验索引与 AAR 构建分离，删除或禁用 pack 后清理其示例记录。
 
-### [ ] P2-02 Android 选图与 Kotlin 复制（依赖 P2-01）
+### [x] P2-02 Android 选图与 Kotlin 复制（依赖 P2-01）
 
 - **RED** 用 Compose UI 测试覆盖搜索、样式和 pack 筛选、空结果、加载错误和复制。用同名 outline、filled 样例确认引用路由正确。
 - **GREEN** 实现惰性图标列表和详情。复制属性引用或 `Icon` / `ColorIcon` 调用，附上必要 import，用外部 Android fixture 编译摘录。
 - **REFACTOR** 将清单访问和 UI 状态分开。验证快速切换后仍展示当前图标，记录大清单下的列表渲染情况。
 
-### [ ] P2-03 真实 Android 图标预览（依赖 P0-02、P2-01）
+### [x] P2-03 真实 Android 图标预览（依赖 P0-02、P2-01）
 
 - **RED** 截图覆盖默认尺寸、`48×24` 的 2:1 比例、明暗背景、单色 tint 和动态描边。用不同颜色的样例验证实际绘制的是索引命中的 `ImageVector`。未知 ID 显示明确状态。
 - **GREEN** 在 `sample` 渲染生成的 `ImageVector`，提供尺寸、背景及适用的 tint、描边调参。并排显示 Tabler 与 Custom，验证对齐与笔画。多色 pack 接入后扩展保色用例。
 - **REFACTOR** 用同一个绘制入口支撑示例与样本回归，测量选定 pack 的示例 APK 规模，并检查调试索引不进入图标库 AAR。
 
-### [ ] P2-04 回归报告复核（依赖 P1-07a、P2-02、P2-03）
+### [x] P2-04 回归报告复核（依赖 P1-07a、P2-02、P2-03）
 
 - **RED** 用带已知绘制差异、报告缺失、参数不匹配和过期报告的样例，验证证据和质量状态对应当前图标与版本。
 - **GREEN** 读取 P1-07a 的报告，按 iconId 展示固定参数的参考、Android 截图和差值证据。显示其参数与环境，可按状态筛选。实时调参独立运行。
 - **REFACTOR** 复用报告标识约定，确认私有回归证据仅供内部验收。CI 保存可复核的 JSON 和 PNG。
 
-### [ ] P2-05 按发布版本生成网页选图目录（依赖 P2-01、P1-07b）
+### [x] P2-05 按发布版本生成网页选图目录（依赖 P2-01、P1-07b）
 
 - **RED** 从本地 Maven 发布两个版本的 Tabler outline fixture，其中一个少一枚图标。比较各版本索引的 `iconId` 和 Kotlin 引用集合与各自生成的公开 API。覆盖错误坐标、重复条目、缺失缩略图、非方形缩略图，以及公开导出中混入私有 Custom 的反例。
 - **GREEN** 从与 AAR 同次生成的 manifest，在 `build/generated/iconkit/` 下导出 `catalog/v1/<group>/<artifact>/<version>/index.json`，写入 schema、准确 Maven 坐标、完整条目、Kotlin 引用及 import。通过 `resvg` 生成可独立请求的 PNG，保留画布比例。公开目录按授权范围生成，并附带适用声明。私有 Custom 输出到内部目录。
 - **REFACTOR** 重用收录清单和版本记录。相同发布输入可重建相同目录，两个版本可并存。核对索引和预览图位于开发工具产物目录。
 
-### [ ] P2-06 在业务项目内启动网页选图（依赖 P2-05）
+### [x] P2-06 在业务项目内启动网页选图（依赖 P2-05）
 
 - **RED** 外部 App 从临时 Maven 仓库解析插件 marker 和 AAR。fixture 通过版本冲突让声明版本与解析版本不同，并包括传递 pack、有 flavor 的配置、缺失目录、目录版本不符、私有 Custom 只查本地和只引入其中一个样式的用例。浏览器测试记录网络请求，验证全量目录可搜索且仅请求当前可见的缩略图。将复制的引用及 import 放回外部 App 编译，覆盖两个样式的同名扩展属性需要导入别名的情形。
 - **GREEN** 实现 `gradle-plugins/iconkit-picker`，将已构建的 `preview/web-host` 静态页面打包到插件 JAR。在外部 App 的 `:app:iconkitPicker` 任务中读取 `releaseRuntimeClasspath` 解析结果，支持 `-PiconkitPickerConfiguration` 指定配置和 `-PiconkitPickerCatalogDir` 指定目录。在 `127.0.0.1` 启动服务、打开浏览器并打印地址。按坐标查本地目录，公开包可获取对应的静态站点目录。实现名称、pack 和样式筛选、按需加载缩略图及复制 Kotlin 引用与去重后的 import，名称冲突时使用别名。缺少精确版本目录时报告对应坐标。
 - **REFACTOR** 比较应用插件前后的外部 release 运行时依赖、APK/AAB 和 R8 裁剪证据。验证 `assembleRelease` 和 `bundleRelease` 无需访问选图目录，且产物与运行时依赖中没有插件、网页、索引或缩略图。记录从业务项目启动及停止的命令，覆盖没有 Node 或 IconKit 源码的消费环境。
 
 **阶段出口。** 内部示例 APK 能展示真实 Android 渲染和像素报告。仓库外 App 从本地 Maven 接入后能用命令启动网页，搜索已引入 pack 的全部图标，按需加载缩略图，并复制可编译的 Kotlin 引用。业务 release 产物通过开发工具隔离和 R8 回归。
+
+**验证记录。** Phase 2 门禁和 Android API 35 模拟器上的 Compose 测试通过。外部 Android App 通过 Maven 插件 marker 启动选图，搜索 6,898 条 Tabler 记录，按需请求缩略图。剪贴板生成的跨样式 Kotlin 别名通过外部编译。启用插件前后的 release APK 哈希一致，APK 和 AAB 均通过开发资源隔离检查。
 
 ## 6. Phase 3 · Lucide 与 Phosphor
 
