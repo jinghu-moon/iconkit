@@ -60,6 +60,12 @@ pub struct Pack {
     pub visibility: Visibility,
     pub default_stroke_width: Option<f32>,
     pub default_height_dp: Option<f32>,
+    pub name_suffix: Option<String>,
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+    pub weight: Option<String>,
+    #[serde(default)]
+    pub lucide_metadata: bool,
     #[serde(default)]
     pub allow_dynamic_stroke: bool,
     #[serde(default)]
@@ -185,6 +191,21 @@ impl Pack {
             ensure!(
                 value.is_finite() && value > 0.0,
                 "Dimensions and strokes must be finite and positive"
+            );
+        }
+        if let Some(suffix) = &self.name_suffix {
+            ensure!(
+                suffix.starts_with('-')
+                    && suffix.len() > 1
+                    && suffix[1..].bytes().all(|b| b.is_ascii_lowercase()),
+                "Invalid required name suffix {suffix}"
+            );
+        }
+        for (source, name) in &self.names {
+            relative(source)?;
+            ensure!(
+                identifier(name) && name.as_bytes()[0].is_ascii_uppercase(),
+                "Invalid Kotlin icon name {name} for {source}"
             );
         }
         Ok(())

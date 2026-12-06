@@ -179,19 +179,21 @@ flowchart LR
 
 ## 6. Phase 3 · Lucide 与 Phosphor
 
-### [ ] P3-01 Lucide outline（依赖 Phase 1 与 P2-01）
+### [x] P3-01 Lucide outline（依赖 Phase 1 与 P2-01）
 
 - **RED** 断言 Lucide 与 Tabler 可通过同名图标分别寻址，元数据可追踪，路径、圆角描边和动态线宽与 SVG 对照一致。验证 ISC 与 Feather 来源 MIT 版权的完整文本进入发布物。
 - **GREEN** 配置 `assets/upstream/lucide/icons` 与 `iconkit-lucide`。生成搜索标签、Kotlin 属性及实际启用的预览数据。增加 Tabler、Custom、Lucide 混排样例。
 - **REFACTOR** 复用通用 pack 枚举与命名逻辑。只有上游特有的元数据格式需要独立读取规则。
 
-### [ ] P3-02 Phosphor 六字重（依赖 P3-01）
+### [x] P3-02 Phosphor 六字重（依赖 P3-01）
 
 - **RED** 测试六个字重可独立启用与消费，共同图标名在不同字重下可区分。验证 duotone 单层 `fillAlpha = 0.2f`、重叠组透明度拒绝、`fill` 变体以及 viewport 比例正确。
 - **GREEN** 接入 `thin`、`light`、`regular`、`bold`、`fill`、`duotone` 六个 pack。实现 manifest 字重过滤和独立 Maven 依赖。使用真实素材比较填充和透明度渲染。
 - **REFACTOR** 用共同的字重配置和 fixture 矩阵覆盖各样式。验证禁用某字重后仅移除对应输出，消费者仅获得选中的 pack。
 
 **阶段出口**：Lucide 与 Phosphor 配置可独立启用。Android 编译、许可文件、样本截图与现有 Tabler API/R8 回归通过。
+
+**验证记录。** `pwsh -File scripts/check-phase3.ps1 -IncludePrivate` 完成 Phase 0–3 回归。Lucide 1.88.0 生成 2,181 枚图标，Phosphor v2.0.8 六个字重各生成 1,248 枚。Lucide 圆角描边及 Phosphor Fill、Duotone 三组 Android Compose 与 resvg 对照均为零差异。独立消费工程分别编译每个字重并检查运行时依赖，同时验证七个新包的 AAR、源码包、POM 和许可证。报告位于 `build/reports/iconkit/phase3/`。
 
 ## 7. Phase 4 · 多色、品牌与旗帜
 

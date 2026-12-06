@@ -6,6 +6,11 @@ pluginManagement {
     }
 }
 
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath("org.tomlj:tomlj:1.1.1") }
+}
+
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
@@ -16,14 +21,29 @@ dependencyResolutionManagement {
 
 rootProject.name = "iconkit"
 
-include(":kit-core", ":kit-tabler-outline", ":kit-tabler-filled", ":sample", ":pixel-diff")
-for (module in listOf("kit-core", "kit-tabler-outline", "kit-tabler-filled")) {
-    project(":$module").projectDir = file("modules/$module")
+include(":kit-core", ":sample", ":pixel-diff")
+project(":kit-core").projectDir = file("modules/kit-core")
+val packFile = file("icons.toml")
+val definition = org.tomlj.Toml.parse(packFile.toPath())
+check(!definition.hasErrors()) { definition.errors().joinToString("\n") }
+val packTable = requireNotNull(definition.getTable("packs"))
+val privateBuild = providers.gradleProperty("iconkitPrivate").orNull == "true"
+val selectedPacks = packTable.keySet().sorted().mapNotNull { id ->
+    val pack = requireNotNull(packTable.getTable(id))
+    val private = pack.getString("visibility") == "private"
+    if (!(if (private) privateBuild else pack.getBoolean("enabled") == true)) return@mapNotNull null
+    val module = "kit-$id"
+    include(":$module")
+    project(":$module").projectDir = file(requireNotNull(pack.getString("output_module")))
+    id to mapOf(
+        "source" to requireNotNull(pack.getString("source")),
+        "license" to requireNotNull(pack.getString("license")),
+        "package" to requireNotNull(pack.getString("package")),
+    )
+}
+gradle.beforeProject {
+    if (this == rootProject) extensions.extraProperties["iconkitPacks"] = selectedPacks.toMap()
 }
 project(":pixel-diff").projectDir = file("regression/pixel-diff")
 include(":iconkit-picker")
 project(":iconkit-picker").projectDir = file("gradle-plugins/iconkit-picker")
-if (providers.gradleProperty("iconkitPrivate").orNull == "true") {
-    include(":kit-custom")
-    project(":kit-custom").projectDir = file("modules/kit-custom")
-}

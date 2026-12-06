@@ -383,5 +383,54 @@ fn partial_generation_keeps_other_packs_and_matches_fresh_output() {
     );
     fixture.success(&[]);
     assert!(!read(&manifest).contains("second/outline/Search"));
+    assert!(read(&manifest).contains("fixture/outline/Icon24Send"));
+    assert_eq!(read(fixture.generated("Icon24Send.kt")), code);
     assert!(!fixture.0.join("build/generated/iconkit/second").exists());
+}
+
+#[test]
+fn extracts_weight_suffixes_and_preserves_separate_pack_receivers() {
+    let fixture = Fixture::new();
+    let pack = &CONFIG[CONFIG.find("[packs.fixture]").unwrap()..];
+    let mut config = CONFIG[..CONFIG.find("[packs.fixture]").unwrap()].to_string();
+    for (weight, receiver) in [("thin", "Thin"), ("duotone", "Duotone")] {
+        config.push_str(
+            &pack
+                .replace("packs.fixture", &format!("packs.phosphor-{weight}"))
+                .replace("assets/svg", &format!("assets/{weight}"))
+                .replace(
+                    "com.iconkit.fixture",
+                    &format!("com.iconkit.phosphor.{weight}"),
+                )
+                .replace("Fixture.Outline", &format!("Phosphor.{receiver}"))
+                .replace(
+                    "style = \"outline\"",
+                    &format!(
+                        "style = \"filled\"\nweight = \"{weight}\"\nname_suffix = \"-{weight}\""
+                    ),
+                ),
+        );
+        fixture.write(&format!("assets/{weight}/heart-{weight}.svg"), VALID);
+    }
+    fixture.write("icons.toml", &config);
+    fixture.success(&[]);
+    let output = fixture.0.join("build/generated/iconkit");
+    let thin = output.join("phosphor-thin/kotlin/com/iconkit/phosphor/thin/Heart.kt");
+    let duotone = output.join("phosphor-duotone/kotlin/com/iconkit/phosphor/duotone/Heart.kt");
+    let original = read(&thin);
+    assert!(original.contains("val PhosphorThinIcons.Heart"));
+    assert!(read(&duotone).contains("val PhosphorDuotoneIcons.Heart"));
+    let manifest = output.join("manifest.json");
+    assert!(read(&manifest).contains("phosphor-duotone/filled/Heart"));
+    fixture.write(
+        "icons.toml",
+        &config.replace(
+            "[packs.phosphor-duotone]\nenabled = true",
+            "[packs.phosphor-duotone]\nenabled = false",
+        ),
+    );
+    assert!(fixture.success(&[]).contains("converted=0 cacheHit=1"));
+    assert_eq!(read(&thin), original);
+    assert!(!duotone.exists());
+    assert!(!read(&manifest).contains("phosphor-duotone/filled/Heart"));
 }

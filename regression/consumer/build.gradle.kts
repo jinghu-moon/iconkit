@@ -34,7 +34,7 @@ android {
 
 dependencies {
     val pack = providers.gradleProperty("iconkitPack").get()
-    val packs = if (pack == "tabler-both") listOf("tabler-outline", "tabler-filled") else listOf(pack)
+    val packs = if (pack == "tabler-both") listOf("tabler-outline", "tabler-filled") else pack.split(',')
     packs.forEach { implementation("io.github.jinghu-moon:iconkit-$it:${libs.versions.iconkit.get()}") }
     implementation(libs.activity.compose)
     testImplementation(libs.junit)

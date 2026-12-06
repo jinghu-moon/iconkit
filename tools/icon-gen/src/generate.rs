@@ -48,6 +48,8 @@ pub struct Metadata {
     pub color_mode: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<String>,
 }
 
 pub fn manifest_path(root: &Path, config: &Config, internal: bool) -> Result<PathBuf> {
@@ -201,7 +203,7 @@ fn prepare_pack(
     config: &Config,
     generator: blake3::Hash,
 ) -> Result<PendingPack> {
-    license_path(root, pack)?;
+    let license = license_path(root, pack)?;
     let global = &config.global;
     let mut inputs = discover(root, pack)?;
     if pack.is_private() {
@@ -233,6 +235,16 @@ fn prepare_pack(
     let namespace_changed = !fs::read(destination.join(&namespace_file))
         .is_ok_and(|bytes| bytes == namespace.as_bytes());
     fs::write(stage.path().join(namespace_file), namespace)?;
+    let license_changed = if let Some(license) = license {
+        let relative_license = format!("resources/META-INF/licenses/{id}.txt");
+        let target = stage.path().join(&relative_license);
+        let content = fs::read(license)?;
+        fs::create_dir_all(target.parent().context("Missing license parent")?)?;
+        fs::write(target, &content)?;
+        !fs::read(destination.join(relative_license)).is_ok_and(|previous| previous == content)
+    } else {
+        false
+    };
     let mut effective_pack = serde_json::to_value(pack)?;
     if let Some(fields) = effective_pack.as_object_mut() {
         for name in [
@@ -242,6 +254,7 @@ fn prepare_pack(
             "batch",
             "enabled",
             "output_module",
+            "lucide_metadata",
         ] {
             fields.remove(name);
         }
@@ -253,6 +266,11 @@ fn prepare_pack(
     let mut hit = 0;
     for input in inputs {
         let relative_path = &input.relative_path;
+        let keywords = if pack.lucide_metadata {
+            lucide_keywords(&input.path)?
+        } else {
+            Vec::new()
+        };
         let prefix = if pack.filled_source.is_some() {
             format!("{}_", input.style.name())
         } else {
@@ -288,7 +306,9 @@ fn prepare_pack(
             });
         if let Some((cached, bytes)) = cached {
             fs::write(stage.path().join(&output_file), bytes)?;
-            entries.insert(relative_path.clone(), cached.clone());
+            let mut cached = cached.clone();
+            cached.icon.keywords = keywords;
+            entries.insert(relative_path.clone(), cached);
             hit += 1;
         } else {
             let icon = svg::parse(&svg_source, pack, input.style)
@@ -298,7 +318,8 @@ fn prepare_pack(
             }
             let code = kotlin::icon_source(global, pack, input.style, &input.name, &icon);
             fs::write(stage.path().join(&output_file), &code)?;
-            let metadata = metadata(id, pack, global, &input, &icon, &svg_source);
+            let mut metadata = metadata(id, pack, global, &input, &icon, &svg_source);
+            metadata.keywords = keywords;
             entries.insert(
                 relative_path.clone(),
                 Entry {
@@ -314,14 +335,21 @@ fn prepare_pack(
         schema: CACHE_SCHEMA,
         entries,
     };
-    fs::write(stage.path().join("state.json"), serde_json::to_vec(&state)?)?;
+    let state = serde_json::to_vec(&state)?;
+    let state_changed =
+        !fs::read(destination.join("state.json")).is_ok_and(|previous| previous == state);
+    fs::write(stage.path().join("state.json"), state)?;
     Ok(PendingPack {
         destination,
         stage,
         converted,
         hit,
         deleted,
-        refresh: namespace_changed || converted != 0 || deleted != 0,
+        refresh: namespace_changed
+            || license_changed
+            || state_changed
+            || converted != 0
+            || deleted != 0,
     })
 }
 
@@ -362,11 +390,24 @@ pub fn discover(root: &Path, pack: &Pack) -> Result<Vec<Input>> {
             if (!include.is_empty() && !include.is_match(in_pack)) || exclude.is_match(in_pack) {
                 continue;
             }
-            let name = normalize_name(
-                path.file_stem()
-                    .and_then(|s| s.to_str())
-                    .context("Invalid SVG filename encoding")?,
-            )?;
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .context("Invalid SVG filename encoding")?;
+            let stem = match &pack.name_suffix {
+                Some(suffix) => stem
+                    .strip_suffix(suffix)
+                    .with_context(|| format!("{} is missing suffix {suffix}", path.display()))?,
+                None => stem,
+            };
+            let key = in_pack
+                .to_str()
+                .context("Invalid SVG path encoding")?
+                .replace('\\', "/");
+            let name = match pack.names.get(&key) {
+                Some(name) => name.clone(),
+                None => normalize_name(stem)?,
+            };
             inputs.push(Input {
                 relative_path: path
                     .strip_prefix(root)?
@@ -490,7 +531,30 @@ fn metadata(
         }
         .into(),
         keywords: Vec::new(),
+        weight: pack.weight.clone(),
     }
+}
+
+fn lucide_keywords(svg: &Path) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        #[serde(default)]
+        tags: Vec<String>,
+        #[serde(default)]
+        categories: Vec<String>,
+    }
+    let metadata = svg.with_extension("json");
+    let bytes = fs::read(&metadata)
+        .with_context(|| format!("Read Lucide metadata {}", metadata.display()))?;
+    let entry: Metadata = serde_json::from_slice(&bytes)
+        .with_context(|| format!("Parse Lucide metadata {}", metadata.display()))?;
+    Ok(entry
+        .tags
+        .into_iter()
+        .chain(entry.categories)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect())
 }
 
 fn read_state(directory: &Path) -> State {

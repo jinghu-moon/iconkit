@@ -59,12 +59,14 @@ license = "Proprietary"
 # ==================== Batch 2: 通用扩展 ====================
 
 [packs.lucide]
-enabled = false
+enabled = true
 batch = 2
 source = "assets/upstream/lucide/icons"
 output_module = "modules/kit-lucide"
 package = "com.iconkit.lucide"
 namespace = "Lucide"
+lucide_metadata = true
+names = { "letter-s.svg" = "LetterSCharacter" }
 color_mode = "monochrome"
 style = "outline"
 default_stroke_width = 2.0
@@ -74,22 +76,92 @@ allow_non_square = false
 license = "ISC AND MIT"
 upstream = "https://github.com/lucide-icons/lucide"
 
+[packs.phosphor-thin]
+enabled = true
+batch = 2
+source = "assets/upstream/phosphor/assets/thin"
+output_module = "modules/kit-phosphor-thin"
+package = "com.iconkit.phosphor.thin"
+namespace = "Phosphor.Thin"
+color_mode = "monochrome"
+style = "filled"
+weight = "thin"
+name_suffix = "-thin"
+default_height_dp = 24.0
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
+[packs.phosphor-light]
+enabled = true
+batch = 2
+source = "assets/upstream/phosphor/assets/light"
+output_module = "modules/kit-phosphor-light"
+package = "com.iconkit.phosphor.light"
+namespace = "Phosphor.Light"
+color_mode = "monochrome"
+style = "filled"
+weight = "light"
+name_suffix = "-light"
+default_height_dp = 24.0
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
 [packs.phosphor-regular]
-enabled = false
+enabled = true
 batch = 2
 source = "assets/upstream/phosphor/assets/regular"
 output_module = "modules/kit-phosphor-regular"
 package = "com.iconkit.phosphor.regular"
 namespace = "Phosphor.Regular"
 color_mode = "monochrome"
-style = "filled"                      # Phosphor 导出的 SVG 为已转曲的填充路径
+style = "filled"
+weight = "regular"
+default_height_dp = 24.0
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
+[packs.phosphor-bold]
+enabled = true
+batch = 2
+source = "assets/upstream/phosphor/assets/bold"
+output_module = "modules/kit-phosphor-bold"
+package = "com.iconkit.phosphor.bold"
+namespace = "Phosphor.Bold"
+color_mode = "monochrome"
+style = "filled"
+weight = "bold"
+name_suffix = "-bold"
+default_height_dp = 24.0
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
+[packs.phosphor-fill]
+enabled = true
+batch = 2
+source = "assets/upstream/phosphor/assets/fill"
+output_module = "modules/kit-phosphor-fill"
+package = "com.iconkit.phosphor.fill"
+namespace = "Phosphor.Fill"
+color_mode = "monochrome"
+style = "filled"
+weight = "fill"
+name_suffix = "-fill"
+default_height_dp = 24.0
 strip_empty_bounds = true
 allow_non_square = false
 license = "MIT"
 upstream = "https://github.com/phosphor-icons/core"
 
 [packs.phosphor-duotone]
-enabled = false
+enabled = true
 batch = 2
 source = "assets/upstream/phosphor/assets/duotone"
 output_module = "modules/kit-phosphor-duotone"
@@ -97,7 +169,10 @@ package = "com.iconkit.phosphor.duotone"
 namespace = "Phosphor.Duotone"
 color_mode = "monochrome"
 style = "duotone"
-allow_path_alpha = true               # 放行 duotone 底层 opacity="0.2"
+weight = "duotone"
+name_suffix = "-duotone"
+allow_path_alpha = true
+default_height_dp = 24.0
 strip_empty_bounds = true
 allow_non_square = false
 license = "MIT"

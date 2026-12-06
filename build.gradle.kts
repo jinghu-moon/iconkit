@@ -12,6 +12,9 @@ plugins {
 }
 
 val iconkitVersion = libs.versions.iconkit.get()
+@Suppress("UNCHECKED_CAST")
+val iconkitPacks = extra["iconkitPacks"] as Map<String, Map<String, String>>
+val generatedPacks = iconkitPacks.filterKeys { it != "custom" }
 allprojects {
     group = "io.github.jinghu-moon"
     version = iconkitVersion
@@ -22,12 +25,25 @@ configure(subprojects.filter { it.name.startsWith("kit-") }) {
     pluginManager.withPlugin("com.android.library") {
         pluginManager.apply("maven-publish")
         extensions.configure<LibraryExtension> {
+            iconkitPacks[project.name.removePrefix("kit-")]?.let { pack ->
+                namespace = pack.getValue("package")
+                compileSdk = libs.versions.compile.sdk.get().toInt()
+                compileSdkMinor = libs.versions.sdk.minor.get().toInt()
+                defaultConfig.minSdk = libs.versions.min.sdk.get().toInt()
+                compileOptions {
+                    val java = JavaVersion.toVersion(libs.versions.jvm.get())
+                    sourceCompatibility = java
+                    targetCompatibility = java
+                }
+            }
             publishing.singleVariant("release") {
                 withSourcesJar()
             }
         }
-        tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
-            from(layout.projectDirectory.dir("src/main/resources"))
+        if (project.name == "kit-core") {
+            tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
+                from(layout.projectDirectory.dir("src/main/resources"))
+            }
         }
         extensions.configure<PublishingExtension> {
             repositories.maven {
@@ -40,11 +56,14 @@ configure(subprojects.filter { it.name.startsWith("kit-") }) {
                 pom {
                     name.set(artifactId)
                     url.set("https://github.com/jinghu-moon/iconkit")
-                    if (project.name != "kit-custom") {
+                    val packLicense = iconkitPacks[project.name.removePrefix("kit-")]?.get("license") ?: "MIT"
+                    if (packLicense != "Proprietary") {
                         licenses {
-                            license {
-                                name.set("MIT")
-                                url.set("https://opensource.org/license/mit/")
+                            for (id in packLicense.split(" AND ")) {
+                                license {
+                                    name.set(id)
+                                    url.set("https://spdx.org/licenses/$id.html")
+                                }
                             }
                         }
                     }
@@ -97,7 +116,7 @@ abstract class StageIconSources : DefaultTask() {
         }
     }
 }
-val publicPacks = subprojects.filter { it.name.startsWith("kit-") && it.name !in setOf("kit-core", "kit-custom") }
+val publicPacks = generatedPacks.keys.map { project(":kit-$it") }
 val generateIcons = tasks.register<Exec>("generateIcons") {
     group = "iconkit"
     description = "Converts the enabled public source packs to static Kotlin."
@@ -106,10 +125,14 @@ val generateIcons = tasks.register<Exec>("generateIcons") {
     commandLine(generator.asFile, "generate")
     inputs.files(generator, projectRoot.file("icons.toml"), projectRoot.file("icons.lock"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(
-        projectRoot.dir("assets/upstream/tabler/icons"),
-        projectRoot.file("assets/upstream/tabler/LICENSE"),
-    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    for (pack in generatedPacks.values) {
+        val source = pack.getValue("source")
+        val library = source.removePrefix("assets/upstream/").substringBefore('/')
+        inputs.dir(projectRoot.dir(source)).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(fileTree(projectRoot.dir("assets/upstream/$library")) {
+            include("LICENSE", "LICENSE.md", "LICENSE.txt")
+        }).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     for (pack in publicPacks) {
         outputs.dir(generated.map { it.dir(pack.name.removePrefix("kit-")) })
     }
@@ -148,6 +171,7 @@ if (providers.gradleProperty("iconkitPrivate").orNull == "true") {
 
 configure(publicPacks + subprojects.filter { it.name == "kit-custom" }) {
     pluginManager.withPlugin("com.android.library") {
+        dependencies.add("api", project(":kit-core"))
         val pack = project.name.removePrefix("kit-")
         val task = if (pack == "custom") generateCustomIcons else generateIcons
         val relativeDirectory = if (pack == "custom") "internal/custom/kotlin" else "$pack/kotlin"
@@ -156,9 +180,22 @@ configure(publicPacks + subprojects.filter { it.name == "kit-custom" }) {
             sourceDirectory.set(generated.map { it.dir(relativeDirectory) })
             outputDirectory.set(layout.buildDirectory.dir("generated/iconkit/kotlin"))
         }
+        val resources = if (pack != "custom") tasks.register<StageIconSources>("stageIconNotices") {
+            dependsOn(task)
+            sourceDirectory.set(generated.map { it.dir("$pack/resources") })
+            outputDirectory.set(layout.buildDirectory.dir("generated/iconkit/resources"))
+        } else null
+        if (resources != null) {
+            tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
+                from(resources.flatMap { it.outputDirectory })
+            }
+        }
         extensions.configure<LibraryAndroidComponentsExtension> {
             onVariants { variant ->
                 requireNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(stage, StageIconSources::outputDirectory)
+                if (resources != null) {
+                    requireNotNull(variant.sources.resources).addGeneratedSourceDirectory(resources, StageIconSources::outputDirectory)
+                }
             }
         }
     }
