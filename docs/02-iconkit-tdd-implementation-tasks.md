@@ -75,19 +75,19 @@ flowchart LR
 
 ## 4. Phase 1 · Tabler、Custom 与 Android 消费
 
-### [ ] P1-01 验证同步、锁文件与候选版本（依赖 P0-01）
+### [x] P1-01 验证同步、锁文件与候选版本（依赖 P0-01）
 
 - **RED** 在 PowerShell 7 中用临时 Git 仓库验证 `-lib tabler` 选择正式 Release、按锁重放、`-Ref` 指定 tag 或 commit。缺失或漂移的 tag、损坏校验和和脏检出应明确失败。同步 Tabler 时保留已有其他 pack 记录，候选操作失败时正式锁文件保持可重放。
 - **GREEN** 从独立候选检出运行同步，使脚本在候选目录写入 tag、完整 40 位 SHA 和 64 位 `assetSha256`。请求受限、网络失败或 Git 校验失败时报告原因。通过生成和渲染验收后合入候选锁文件。
 - **REFACTOR** 固化 schema v1 与校验和定义。现有脚本按选定目录和许可文件的 Git 树条目计算 SHA-256。保留其他库的同步能力，Lobe 规则与并发写入的专项验收分别在 P4-02、P5-02。
 
-### [ ] P1-02 配置、资产路径与增删改清单（依赖 P1-01）
+### [x] P1-02 配置、资产路径与增删改清单（依赖 P1-01）
 
 - **RED** 新增 `icons.toml` 测试，覆盖未知字段、重复 pack、禁用状态、非法路径、缺少 LICENSE、目录不符、`--pack` 和可重现的枚举顺序。用旧、新 fixture 证明内容变更、删除、许可证变更和只有版本变化四种结果。
 - **GREEN** 配置直接指向 `assets/upstream/tabler/icons/{outline,filled}` 及 `assets/custom/{outline,filled,overrides}`。区分上游资产校验和变化与已收录 SVG/API 变化。输出新增、修改、删除、许可变化及跳过原因。
 - **REFACTOR** 把 pack 配置作为 Rust 生成、Gradle 任务和预览打包的共同输入。用显式 fixture 测试符号链接、Windows 大小写和目录越界处理。
 
-### [ ] P1-03 SVG 原始预检与语义转换（依赖 P1-02）
+### [x] P1-03 SVG 原始预检与语义转换（依赖 P1-02）
 
 - **RED** 手写 XML fixture 覆盖损坏 SVG、SMIL、`@keyframes`、未转曲文字、`image`、滤镜、遮罩、虚线、外部资源、空图、CSS 生效的不支持属性。正例覆盖 path、形状、内联 CSS、内部 `use`、嵌套 transform 和圆弧。测试失败诊断包含 pack、源文件和原因。
 - **GREEN** 先检查原始 XML，再通过 `usvg` 解析和 AST 校验。保存绘制顺序、可见性、填充规则、alpha、线帽和连接样式。验证非零 viewBox 原点、非等比画布与非法数值。用显式 `width/height` 与 `viewBox` 不同的上游 fixture 验证 viewport 对应解析画布，根变换应用一次。对描边越界产生可定位警告。
@@ -95,43 +95,45 @@ flowchart LR
 
 **样式处理用例。** RED 用受支持的内嵌类选择器和只有冗余 `class` 的两个 SVG，分别验证生效样式被保留、冗余类名对矢量绘制无影响。外部样式表 fixture 应产生定位诊断。GREEN 直接读取带 `class` 的源文件并按生效样式生成，测试前后源文件字节一致。REFACTOR 复用预检与渲染 fixture。`strip-svg-class.ps1` 继续用于手动清理，单独的 Rust 清理命令按实际需求立项。
 
-### [ ] P1-04 Kotlin 生成与文件事务（依赖 P0-02、P1-03）
+### [x] P1-04 Kotlin 生成与文件事务（依赖 P0-02、P1-03）
 
 - **RED** 编写 Kotlin 源码快照和真实编译测试。覆盖 `MoveTo`、`LineTo`、`QuadTo`、`CubicTo`、`Close`、`EvenOdd`、`NonZero`、标识符与文件名冲突、数字开头、保留字及稳定命名。模拟写入失败，断言输出保持上一版或整批可回滚。
 - **GREEN** 生成各 pack 的静态 `ImageVector` getter 并编译 Android AAR。保持浮点字面量合法，验证排序、文件名、换行与构建主机路径差异不改变产物内容。使用暂存目录发布受管理的输出，按归属删除失效产物。
 - **REFACTOR** 提取共享模板和 Kotlin DSL，将公开 API 快照与实现快照分开验证。每枚图标独立可达。对 `kit-core` 检查允许的 Compose Runtime、UI 和 Foundation 依赖，验证生成包与预览、Rust、SVG 解析及 Material 实现隔离。
 
-### [ ] P1-04a Rust 图标级增量生成（依赖 P1-04）
+### [x] P1-04a Rust 图标级增量生成（依赖 P1-04）
 
 - **RED** 用包含两个 pack 的 fixture 验证首次全量转换、重复运行转换数为零、改单图时只转换一项。覆盖新增、删除、重命名、尺寸子目录迁移、`--pack` 范围、禁用 pack、有效配置或生成器版本变化及坏缓存。断言原始 SVG 字节一致、失败后上一份输出可用、相同输入下全量和增量产物等价。
 - **GREEN** 声明 Gradle 任务输入输出，实现第二层图标级缓存。键覆盖源 SVG 内容、有效转换配置和生成器身份（含缓存格式版本）。跟踪 Kotlin 与索引记录归属，更新受影响条目，局部生成保留其他启用 pack 的记录。许可证或上游元数据改动触发相关产物更新，未变的绘制结果可复用。坏缓存回退重算。
 - **REFACTOR** 统一完整生成和增量生成的冲突校验与输出发布。公开和内部生成的缓存及输出独立。报告记录扫描、转换、命中和删除数量，测试直接断言转换数。Phase 1 验收 Kotlin 与生成报告，P2-01 将同一套增删用例扩展到 manifest 和 Android 调试索引。
 
-### [ ] P1-05 Tabler 两种样式的完整接入（依赖 P1-04a）
+### [x] P1-05 Tabler 两种样式的完整接入（依赖 P1-04a）
 
 - **RED** 用锁定版本测试 `outline` 与 `filled` 全量枚举、同名不同样式、透明占位框移除、`currentColor`、`0.01` 圆点、主题染色。断言收录数等于成功生成数加显式排除数，每个排除项有原因。
 - **GREEN** 生成两个按 pack 命名的模块。仅移除不可见且不影响裁切、组合和画布定义的占位几何。保留默认描边及颜色语义。对支持动态描边的样式提供显式按宽度构建的入口，并验证默认宽度与静态实例一致。
 - **REFACTOR** 用锁定版本的 Tabler 两个 pack 重跑 P1-04a 的增量断言，验证局部重跑和变体禁用时的输出归属。
 
-### [ ] P1-06 自绘图标、重名与显式覆盖（依赖 P1-04a）
+### [x] P1-06 自绘图标、重名与显式覆盖（依赖 P1-04a）
 
 - **RED** 两个样式目录各放一枚 `caps-lock.svg`，验证 `KitIcons.Custom.Outline.CapsLock` 和 `KitIcons.Custom.Filled.CapsLock` 可同时编译且具有不同 iconId。在同一样式的两个尺寸目录放同名文件，断言冲突诊断列出两条路径。覆盖 `48×24`、缺失 outline 圆角描边、filled 继承 `fill="currentColor"` 且无需描边属性，以及无可见填充或硬编码填充的反例。为 `viewBox="0 0 48 24"` 加入 `width="96" height="48"` 正例和 `width="48" height="48"` 反例。断言正例生成 `48.dp × 24.dp` 的默认尺寸和 `48f × 24f` 的 viewport，反例报告源路径和两组尺寸。验证未声明的上游同名同样式冲突、重复覆盖与错误的目标样式。
 - **GREEN** 从 outline 与 filled 目录递归发现 SVG，用 pack、样式、规范化名称生成 ID，按各自样式校验并生成属性。按 01 §6.3 用 `viewBox` 确定 Custom 的默认尺寸与 viewport，并等比换算解析后的坐标和描边。覆盖映射指定目标 pack、含样式的目标引用、自绘源路径及自绘样式，业务通过别名层选用。保留来源及适用声明，资产和产物用于本地或私有 Maven。公开测试使用可公开的同构 fixture。
 - **REFACTOR** 共享命名和生成逻辑，保留两种样式各自的校验。修改一枚 Custom SVG，断言只转换该图标，并验证公开 pack 的 API、生成源码和渲染结果一致。回归验证原版与覆盖版可同时导入。P2-01 验证两个同名变体各有一条记录，P5-03 验证发布隔离。
 
-### [ ] P1-07a Android 样本像素回归（依赖 P1-05、P1-06）
+### [x] P1-07a Android 样本像素回归（依赖 P1-05、P1-06）
 
 - **RED** 测试尺寸不符、全透明、单通道差 12/13、差异比例等于/超过 0.3% 和非方形分母。用 Tabler 圆点、圆角描边、`EvenOdd` 镂空、Custom `48×24` 及同名 outline/filled 样例取样。两种样式各自与源 SVG 对比，并验证染色。加入 P1-06 声明尺寸与 `viewBox` 数值不同的等比正例，在相同分辨率下比较归一后的 Compose 和 SVG。加入已知偏移和颜色错误，证明比较能失败。
 - **GREEN** resvg 与 Android Compose 采用相同的背景、色彩空间和画布，按 `8×` 渲染。统一转换为 8 位预乘 RGBA，令完全透明像素的 RGB 为零。任一通道绝对差大于 12 时计该像素。以实际宽 × 高为分母求 `diffRatio`。零差异为 `pass`，大于零且不超过 0.3% 为 `warn`，超过 0.3% 为 `fail`。尺寸错误和渲染失败单独报告。输出基准 PNG、Android 截图、差值 PNG 和结构化结果。
 - **REFACTOR** 固定 fixture、密度和截图环境。将比较算法与截图工具解耦。公开用例采用可公开的自绘 fixture，私有素材在内部运行。
 
-### [ ] P1-07b Maven 本地消费与 R8 验证（依赖 P1-07a）
+### [x] P1-07b Maven 本地消费与 R8 验证（依赖 P1-07a）
 
 - **RED** 建立仓库外消费测试，验证缺失 AAR、错误 POM、扩展导入不可见或缺少许可会失败。建立零引用、少量引用与显式全量保留三组 release 对照，选一枚未引用、在未收缩版本中确实拥有 `*Kt` 类及缓存字段的图标作为哨兵。
 - **GREEN** 将 Tabler 包发布到 `mavenLocal()` 或测试临时 Maven 仓库。用外部项目分别只引入一个或同时引入两个包，验证编译和运行。在单独的本地或私有 Maven 验收中验证 Custom。核对 AAR、源码包、POM、许可与运行时依赖。外部 App 仅声明 pack 依赖即可编译引用，包的元数据提供 `kit-core`。记录完整 AAR 与 R8 后 APK/AAB 的图标保留范围。
 - **REFACTOR** 对照 mapping、usage 与 DEX，验证未引用哨兵的顶层 `*Kt` 类、getter 和私有 `ImageVector?` 缓存字段均被剥离，考虑 R8 的重命名、内联和合并。验证引用的图标可渲染，记录 APK 体积作为辅助证据。
 
 **阶段出口**：两个 Tabler pack 从同一正式上游版本生成。Custom 样式与覆盖验证通过。外部 Android 业务工程能按 Maven 坐标引入和运行，样本像素回归及 R8 检查通过。
+
+**验证记录。** `pwsh -NoProfile -File scripts/check-phase1.ps1 -IncludePrivate` 通过。Tabler v3.55.0 共生成 6,898 枚图标，outline 5,525 枚、filled 1,373 枚。私有 Custom 生成 16 枚图标。四组 Tabler、三组 Custom 与一组 2:1 镂空截图比较均为零差异。源码包、AAR 和 POM 检查通过。零引用、少量引用与显式全保留三组在 APK 和 AAB 中核对了 DEX，未引用哨兵的类及缓存字段在前两组均已移除。公开门禁由 CI 重跑，内部证据保存在本地。
 
 ## 5. Phase 2 · 网页选图与 Android 验收
 

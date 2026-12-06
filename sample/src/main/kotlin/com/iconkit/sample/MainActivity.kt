@@ -11,18 +11,16 @@ import com.iconkit.core.ColorIcon
 import com.iconkit.core.KitIcons
 import com.iconkit.tabler.filled.Filled
 import com.iconkit.tabler.filled.Home
-import com.iconkit.tabler.filled.Tabler as TablerFilled
 import com.iconkit.tabler.outline.Outline
 import com.iconkit.tabler.outline.Send
-import com.iconkit.tabler.outline.Tabler as TablerOutline
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             Row(Modifier.padding(24.dp)) {
-                ColorIcon(KitIcons.TablerOutline.Outline.Send, contentDescription = "Send")
-                ColorIcon(KitIcons.TablerFilled.Filled.Home, contentDescription = "Home")
+                ColorIcon(KitIcons.Tabler.Outline.Send, contentDescription = "Send")
+                ColorIcon(KitIcons.Tabler.Filled.Home, contentDescription = "Home")
             }
         }
     }

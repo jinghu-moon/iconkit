@@ -21,3 +21,7 @@ for (module in listOf("kit-core", "kit-tabler-outline", "kit-tabler-filled")) {
     project(":$module").projectDir = file("modules/$module")
 }
 project(":pixel-diff").projectDir = file("regression/pixel-diff")
+if (providers.gradleProperty("iconkitPrivate").orNull == "true") {
+    include(":kit-custom")
+    project(":kit-custom").projectDir = file("modules/kit-custom")
+}

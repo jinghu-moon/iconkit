@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  phase0:
+  phase1:
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -24,14 +24,16 @@ jobs:
         run: |
           & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-37.2" "build-tools;37.0.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Verify the Android and Rust baseline
+      - name: Verify generation, Android rendering, and R8
         shell: pwsh
-        run: ./scripts/check-phase0.ps1 -ProbeMissingArtifact
+        run: ./scripts/check-phase1.ps1
       - name: Upload build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phase0-evidence
+          name: phase1-evidence
           path: |
             build/reports/iconkit/phase0
+            build/reports/iconkit/phase1
             regression/pixel-diff/build/reports/paparazzi
+            regression/pixel-diff/build/reports/iconkit/pixels

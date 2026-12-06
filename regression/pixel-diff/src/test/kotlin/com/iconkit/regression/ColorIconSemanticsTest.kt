@@ -12,7 +12,6 @@ import com.iconkit.core.ColorIcon
 import com.iconkit.core.KitIcons
 import com.iconkit.tabler.outline.Outline
 import com.iconkit.tabler.outline.Send
-import com.iconkit.tabler.outline.Tabler
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Rule

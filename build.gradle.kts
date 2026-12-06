@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
 
@@ -25,16 +26,28 @@ configure(subprojects.filter { it.name.startsWith("kit-") }) {
                 withSourcesJar()
             }
         }
+        tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
+            from(layout.projectDirectory.dir("src/main/resources"))
+        }
         extensions.configure<PublishingExtension> {
             repositories.maven {
                 name = "iconkit"
-                url = localRepository.get().asFile.toURI()
+                val base = localRepository.get()
+                url = (if (project.name == "kit-custom") base.dir("internal") else base).asFile.toURI()
             }
             publications.register<MavenPublication>("release") {
                 artifactId = project.name.replaceFirst("kit-", "iconkit-")
                 pom {
                     name.set(artifactId)
                     url.set("https://github.com/jinghu-moon/iconkit")
+                    if (project.name != "kit-custom") {
+                        licenses {
+                            license {
+                                name.set("MIT")
+                                url.set("https://opensource.org/license/mit/")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -44,6 +57,90 @@ configure(subprojects.filter { it.name.startsWith("kit-") }) {
                     .publications.named("release", MavenPublication::class.java) {
                         from(this@all)
                     }
+            }
+        }
+    }
+}
+
+val projectRoot = rootProject.layout.projectDirectory
+val rustManifest = projectRoot.file("tools/icon-gen/Cargo.toml")
+val executableName = if (System.getProperty("os.name").startsWith("Windows")) "icon-gen.exe" else "icon-gen"
+val generator = projectRoot.file("tools/icon-gen/target/debug/$executableName")
+val compileIconGenerator = tasks.register<Exec>("compileIconGenerator") {
+    group = "iconkit"
+    description = "Builds the locked Rust icon generator."
+    workingDir = projectRoot.asFile
+    commandLine("cargo", "build", "--locked", "--manifest-path", rustManifest.asFile)
+    inputs.files(rustManifest, projectRoot.file("tools/icon-gen/Cargo.lock"), projectRoot.file("rust-toolchain.toml"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(projectRoot.dir("tools/icon-gen/src")).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(generator)
+}
+
+val generated = layout.buildDirectory.dir("generated/iconkit")
+abstract class StageIconSources : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun copySources() {
+        fileSystem.sync {
+            from(sourceDirectory)
+            into(outputDirectory)
+        }
+    }
+}
+val publicPacks = subprojects.filter { it.name.startsWith("kit-") && it.name !in setOf("kit-core", "kit-custom") }
+val generateIcons = tasks.register<Exec>("generateIcons") {
+    group = "iconkit"
+    description = "Converts the enabled public source packs to static Kotlin."
+    dependsOn(compileIconGenerator)
+    workingDir = projectRoot.asFile
+    commandLine(generator.asFile, "generate")
+    inputs.files(generator, projectRoot.file("icons.toml"), projectRoot.file("icons.lock"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        projectRoot.dir("assets/upstream/tabler/icons"),
+        projectRoot.file("assets/upstream/tabler/LICENSE"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    for (pack in publicPacks) {
+        outputs.dir(generated.map { it.dir(pack.name.removePrefix("kit-")) })
+    }
+    outputs.file(generated.map { it.file("manifest.json") })
+}
+
+val generateCustomIcons = tasks.register<Exec>("generateCustomIcons") {
+    group = "iconkit"
+    description = "Converts the explicitly enabled private Custom pack."
+    dependsOn(compileIconGenerator)
+    workingDir = projectRoot.asFile
+    commandLine(generator.asFile, "generate", "--pack", "custom", "--include-private")
+    inputs.files(generator, projectRoot.file("icons.toml"), projectRoot.file("icons.lock"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(projectRoot.dir("assets/custom")).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generated.map { it.dir("internal") })
+}
+
+configure(publicPacks + subprojects.filter { it.name == "kit-custom" }) {
+    pluginManager.withPlugin("com.android.library") {
+        val pack = project.name.removePrefix("kit-")
+        val task = if (pack == "custom") generateCustomIcons else generateIcons
+        val relativeDirectory = if (pack == "custom") "internal/custom/kotlin" else "$pack/kotlin"
+        val stage = tasks.register<StageIconSources>("stageIconSources") {
+            dependsOn(task)
+            sourceDirectory.set(generated.map { it.dir(relativeDirectory) })
+            outputDirectory.set(layout.buildDirectory.dir("generated/iconkit/kotlin"))
+        }
+        extensions.configure<LibraryAndroidComponentsExtension> {
+            onVariants { variant ->
+                requireNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(stage, StageIconSources::outputDirectory)
             }
         }
     }

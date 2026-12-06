@@ -409,6 +409,16 @@ flowchart LR
 
 ### 6.3 `usvg::Tree` 到 `ImageVector` 映射规则
 
+Custom 覆盖在 `assets/custom/overrides/overrides.toml` 中登记。每条映射包含完整的目标 ID 和自绘源路径。使用方可为两种引用分别导入别名，在业务层选择使用哪一枚。生成器仅向私有 Custom 输出写入覆盖项。
+
+```toml
+[[overrides]]
+target_pack = "tabler-outline"
+target_icon_id = "tabler-outline/outline/Send"
+source = "assets/custom/outline/send.svg"
+style = "outline"
+```
+
 - **上游画布。** 用 `tree.size()` 取得解析后的 SVG 画布尺寸，将该画布及其绘制坐标映射到 `viewportWidth/Height`。根 `viewBox` 的变换应用一次，保留 SVG 的缩放和留白语义。Compose 默认 dp 尺寸使用画布的数值与宽高比。配置 `default_height_dp` 时只改默认 dp 尺寸，宽度按比例计算。例如 `640×480` 画布指定默认高度 `24.dp`，viewport 为 `640f × 480f`，默认尺寸为 `32.dp × 24.dp`。
 - **Custom 画布。** 要求有效且原点为 `(0, 0)` 的 `viewBox`。其宽高决定默认 dp 尺寸和 viewport。解析画布与 `viewBox` 成同一比例时，将已解析的绘制坐标等比归一到该 viewport，同时换算描边、渐变及裁切坐标。比如 SVG 的 `width="96" height="48" viewBox="0 0 48 24"` 生成 `48.dp × 24.dp`，viewport 为 `48f × 24f`。画布比例冲突时报错并指出源文件和两组尺寸。像素验收将原 SVG 和生成图标渲染到同一比例、同一分辨率的画布。
 - **路径指令映射：**

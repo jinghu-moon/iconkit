@@ -33,6 +33,7 @@ try {
     & (Join-Path $PSScriptRoot 'tests/phase0-evidence.Tests.ps1')
     Invoke-Check 'cargo' @('fmt', '--check', '--manifest-path', $rustManifest) (Join-Path $reports 'rust-format.log')
     Invoke-Check 'cargo' @('test', '--locked', '--manifest-path', $rustManifest) (Join-Path $reports 'rust-test.log')
+    Invoke-Check 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'sync-upstream.ps1'), '-lib', 'tabler', '-Sparse') (Join-Path $reports 'tabler-sync.log')
 
     if ($ProbeMissingArtifact) {
         $red = New-Consumer 'tabler-outline'

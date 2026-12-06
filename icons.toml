@@ -1,0 +1,187 @@
+[global]
+root_object = "KitIcons"
+core_package = "com.iconkit.core"
+float_precision = 3                   # 保留 3 位小数，避免吞掉 0.01 微偏移
+max_commands_per_method = 400         # 超过此指令数自动拆分 helper，防 JVM 64KB 上限
+manifest_output = "build/generated/iconkit/manifest.json"
+registry_output = "sample/build/generated/iconkit/kotlin/com/iconkit/sample/IconRegistry.kt"
+
+# ==================== Batch 1: 核心 MVP ====================
+
+[packs.tabler-outline]
+enabled = true
+batch = 1
+source = "assets/upstream/tabler/icons/outline"
+output_module = "modules/kit-tabler-outline"
+package = "com.iconkit.tabler.outline"
+namespace = "Tabler.Outline"
+color_mode = "monochrome"             # monochrome | multicolor
+style = "outline"                     # outline | filled | duotone | flat
+default_stroke_width = 2.0
+allow_dynamic_stroke = true
+strip_empty_bounds = true             # 剔除 Tabler 透明 24x24 占位框
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/tabler/tabler-icons"
+
+[packs.tabler-filled]
+enabled = true
+batch = 1
+source = "assets/upstream/tabler/icons/filled"
+output_module = "modules/kit-tabler-filled"
+package = "com.iconkit.tabler.filled"
+namespace = "Tabler.Filled"
+color_mode = "monochrome"
+style = "filled"
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/tabler/tabler-icons"
+
+[packs.custom]
+enabled = false                       # 在本地或内部验收时启用
+batch = 1
+source = "assets/custom/outline"
+filled_source = "assets/custom/filled"
+overrides_dir = "assets/custom/overrides"
+visibility = "private"                # 本地构建或私有 Maven
+output_module = "modules/kit-custom"
+package = "com.iconkit.custom"
+namespace = "Custom"
+color_mode = "monochrome"
+default_stroke_width = 2.0
+allow_dynamic_stroke = true
+strip_empty_bounds = true
+allow_non_square = true               # 支持 48x24 等 2:1 组合状态图标
+strict_stroke_lint = true             # 强制校验 currentColor、round cap/join
+license = "Proprietary"
+
+# ==================== Batch 2: 通用扩展 ====================
+
+[packs.lucide]
+enabled = false
+batch = 2
+source = "assets/upstream/lucide/icons"
+output_module = "modules/kit-lucide"
+package = "com.iconkit.lucide"
+namespace = "Lucide"
+color_mode = "monochrome"
+style = "outline"
+default_stroke_width = 2.0
+allow_dynamic_stroke = true
+strip_empty_bounds = false
+allow_non_square = false
+license = "ISC AND MIT"
+upstream = "https://github.com/lucide-icons/lucide"
+
+[packs.phosphor-regular]
+enabled = false
+batch = 2
+source = "assets/upstream/phosphor/assets/regular"
+output_module = "modules/kit-phosphor-regular"
+package = "com.iconkit.phosphor.regular"
+namespace = "Phosphor.Regular"
+color_mode = "monochrome"
+style = "filled"                      # Phosphor 导出的 SVG 为已转曲的填充路径
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
+[packs.phosphor-duotone]
+enabled = false
+batch = 2
+source = "assets/upstream/phosphor/assets/duotone"
+output_module = "modules/kit-phosphor-duotone"
+package = "com.iconkit.phosphor.duotone"
+namespace = "Phosphor.Duotone"
+color_mode = "monochrome"
+style = "duotone"
+allow_path_alpha = true               # 放行 duotone 底层 opacity="0.2"
+strip_empty_bounds = true
+allow_non_square = false
+license = "MIT"
+upstream = "https://github.com/phosphor-icons/core"
+
+# ==================== Batch 3: 多色与垂直领域 ====================
+
+[packs.lobe-icons]
+enabled = false
+batch = 3
+source = "assets/upstream/lobe-icons/packages/static-svg/icons"
+include_glob = ["*-color.svg", "*.svg"]
+exclude_glob = ["*-text*.svg", "*-combine*.svg"]
+output_module = "modules/kit-lobe-icons"
+package = "com.iconkit.lobe"
+namespace = "Lobe"
+color_mode = "multicolor"
+style = "flat"
+allow_gradients = true
+allow_non_square = false
+license = "MIT"
+notice = "AI brand names and logos are trademarks of their respective owners."
+upstream = "https://github.com/lobehub/lobe-icons"
+
+[packs.devicon]
+enabled = false
+batch = 3
+source = "assets/upstream/devicon/icons"
+include_glob = ["**/*-original.svg", "**/*-plain.svg"]
+exclude_glob = ["**/*-wordmark.svg"]
+output_module = "modules/kit-devicon"
+package = "com.iconkit.devicon"
+namespace = "Devicon"
+color_mode = "multicolor"
+style = "flat"
+allow_gradients = true
+allow_non_square = false
+license = "MIT"
+notice = "All product names, logos, and brands are property of their respective owners."
+upstream = "https://github.com/devicons/devicon"
+
+[packs.thesvg]
+enabled = false
+batch = 3
+source = "assets/upstream/thesvg/public/icons"
+output_module = "modules/kit-thesvg"
+package = "com.iconkit.thesvg"
+namespace = "TheSvg"
+color_mode = "multicolor"
+style = "flat"
+allow_gradients = true
+allow_non_square = true
+license = "per-asset"
+notice = "Brand names and logos are trademarks of their respective owners."
+upstream = "https://github.com/glincker/thesvg"
+
+[packs.flag-icons-4x3]
+enabled = false
+batch = 3
+source = "assets/upstream/flag-icons/flags/4x3"
+output_module = "modules/kit-flag-icons-4x3"
+package = "com.iconkit.flags.rect"
+namespace = "Flags.Rect"
+color_mode = "multicolor"
+style = "flat"
+default_height_dp = 24.0              # 按 4:3 归一化为 32.dp x 24.dp
+allow_gradients = true
+allow_non_square = true
+allow_clip_path = true
+license = "MIT"
+upstream = "https://github.com/lipis/flag-icons"
+
+[packs.flag-icons-1x1]
+enabled = false
+batch = 3
+source = "assets/upstream/flag-icons/flags/1x1"
+output_module = "modules/kit-flag-icons-1x1"
+package = "com.iconkit.flags.square"
+namespace = "Flags.Square"
+color_mode = "multicolor"
+style = "flat"
+default_height_dp = 24.0              # 归一化为 24.dp x 24.dp
+allow_gradients = true
+allow_non_square = false
+allow_clip_path = true
+license = "MIT"
+upstream = "https://github.com/lipis/flag-icons"
