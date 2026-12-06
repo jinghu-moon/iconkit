@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "libraries": {
+    "tabler": {
+      "tag": "v3.55.0",
+      "commit": "61253b1946364dd4bb187b423eb43ff5b52ed8fd",
+      "assetSha256": "eadac8f3e9680848a96e865fcf50838fd330aeffc8eea080eba32b4bcab30987"
+    },
+    "lucide": {
+      "tag": "1.88.0",
+      "commit": "2f44fd7ca3943a86f73de4416ab316c8261eb232",
+      "assetSha256": "573f143a629c32be00a3e4011bbca51063ae759d159bc3b8e3709b5d41e9d6a3"
+    },
+    "phosphor": {
+      "tag": "v2.0.8",
+      "commit": "d42782b2abe747d904b971ccab48b182a1455f86",
+      "assetSha256": "8a719f60270df50608c4b1f63c3a85fde76b9faa43a68766378639d1d336d2be"
+    },
+    "lobe-icons": {
+      "tag": "@lobehub/icons-static-svg@1.107.0",
+      "commit": "979a584b5e04a0354532c3ec296092ce57d9a9c9",
+      "assetSha256": "fd5ad61459459011342bf0be927c165ab476b2b46012568de3854a366f22a0a4"
+    },
+    "devicon": {
+      "tag": "v2.18.0",
+      "commit": "ff435a0fff0391aefbf70d63a3fe7cfe64f82df0",
+      "assetSha256": "eedf20d99427e86dde541bb84decebd43ce84a119ded889029f2d68b44308003"
+    },
+    "thesvg": {
+      "tag": "thesvg@4.1.1",
+      "commit": "0243850362d294e53c1b199e9083e4ede940d42f",
+      "assetSha256": "5f331c1bc33ed86122d3481ba6866b5e47f183a4def120b8b0557de9224a0200"
+    },
+    "flag-icons": {
+      "tag": "v7.6.0",
+      "commit": "0d8909b00aa8418802a5abf2afa82356b129a7ef",
+      "assetSha256": "c2429970f57fcefba321a5ca5dc3cd02795c4b47288e9442390a25d4f68c5ec1"
+    }
+  }
+}

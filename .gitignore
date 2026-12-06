@@ -1,0 +1,9 @@
+assets/upstream/
+assets/custom/
+refer/
+.gradle/
+.kotlin/
+.idea/
+local.properties
+**/build/
+**/target/
