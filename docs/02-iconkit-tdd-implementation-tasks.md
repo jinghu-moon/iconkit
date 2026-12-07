@@ -269,7 +269,9 @@ flowchart LR
 
 本地全量门禁覆盖 14 个公开 pack 的 18,791 枚图标，18,633 枚为 `pass`，158 枚为门槛内的 `warn`，无失败、渲染错误、缺失或过期结果。公开报告位于 `regression/pixel-diff/build/reports/iconkit/full/public/phase5-release-gate/shards-1/manifest.json`。私有 Custom 的 19 枚图标在同一渲染配置下全部通过。`kit-animated` 在 API 35 模拟器上通过 Compose 动画仪器测试，静态 pack 的发布 POM 保持动画依赖隔离，APK 与 AAB 的三组 R8 对照通过。
 
-GitHub Actions 实际执行、正式密钥签名及公开上线验收仍待完成。
+GitHub Actions [全量像素回归](https://github.com/jinghu-moon/iconkit/actions/runs/47744704724) 的 28 个渲染分片和严格合并均通过。云端报告中 18,791 枚图标的 ID、源文件 SHA、判定和差异比例与本地一致。同一提交的 Phase 0–4 完整检查在本地复跑通过。
+
+正式密钥签名、命名空间验证及公开上线验收须在发布时完成。
 
 ## 9. 阶段检查与执行命令
 

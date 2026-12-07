@@ -35,9 +35,24 @@ jobs:
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npx playwright install chromium
-      - name: Verify Android packs, rendering, R8, and the web picker
+      - name: Sync locked icon assets
         shell: pwsh
-        run: ./scripts/check-phase4.ps1
+        run: ./scripts/sync-upstream.ps1 -Sparse
+      - name: Verify Android baseline and Rust tests
+        shell: pwsh
+        run: ./scripts/check-phase0.ps1
+      - name: Verify Tabler publication and R8
+        shell: pwsh
+        run: ./scripts/check-phase1.ps1 -ReusePhase0
+      - name: Verify picker with an external Android project
+        shell: pwsh
+        run: ./scripts/check-phase2.ps1 -ReusePhase1
+      - name: Verify Lucide and Phosphor packs
+        shell: pwsh
+        run: ./scripts/check-phase3.ps1 -ReusePhase2
+      - name: Verify brand and flag packs
+        shell: pwsh
+        run: ./scripts/check-phase4.ps1 -ReusePhase3
       - name: Upload build evidence
         if: always()
         uses: actions/upload-artifact@v4

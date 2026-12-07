@@ -87,8 +87,9 @@ try {
     }
     [ordered]@{ phase = 0; passingAndroidTests = $tests; exitCode = 0 } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reports 'result.json')
-    Write-Host "Phase 0 checks passed. Evidence: $reports"
 } finally {
     Pop-Location
+    Write-Host "Removing Phase 0 consumer fixture $workspace"
     Remove-Item -LiteralPath $workspace -Recurse -Force
 }
+Write-Host "Phase 0 checks passed. Evidence: $reports"

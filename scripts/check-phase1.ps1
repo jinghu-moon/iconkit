@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$IncludePrivate)
+param([switch]$IncludePrivate, [switch]$ReusePhase0)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -56,8 +56,9 @@ Push-Location $root
 try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'tests/sync-upstream.Tests.ps1')
     if ($LASTEXITCODE) { throw 'Upstream sync fixture failed' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-phase0.ps1') *> (Join-Path $reports 'baseline.log')
-    if ($LASTEXITCODE) { throw "Baseline failed. See $reports/baseline.log" }
+    if (!$ReusePhase0) {
+        & (Join-Path $PSScriptRoot 'check-phase0.ps1')
+    }
     & (Join-Path $PSScriptRoot 'tests/tabler-publication.Tests.ps1')
     foreach ($mode in @('zero', 'selected', 'all')) { Test-R8 $mode 'tabler-both' }
     $sentinel = 'com.iconkit.tabler.outline.AdjustmentsQuestionKt'
