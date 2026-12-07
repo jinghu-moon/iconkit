@@ -92,7 +92,7 @@ impl Gradient {
             }
             _ => bail!("Unsupported SVG pattern"),
         };
-        let stops = base
+        let stops: Vec<_> = base
             .stops()
             .iter()
             .map(|stop| {
@@ -104,10 +104,38 @@ impl Gradient {
                 }
             })
             .collect();
+        let mut sampled = Vec::new();
+        for pair in stops.windows(2) {
+            let [left, right] = pair else { unreachable!() };
+            sampled.push(Stop {
+                offset: left.offset,
+                color: left.color,
+                alpha: left.alpha,
+            });
+            if left.offset == right.offset || left.alpha == right.alpha || left.color == right.color
+            {
+                continue;
+            }
+            // Sample SVG's straight-alpha interpolation before passing stops to Android.
+            // This bounds the color error when the platform interpolates premultiplied stops.
+            for step in 1..8 {
+                let fraction = step as f32 / 8.0;
+                let interpolate = |a: f32, b: f32| a + (b - a) * fraction;
+                sampled.push(Stop {
+                    offset: interpolate(left.offset, right.offset),
+                    color: std::array::from_fn(|channel| {
+                        interpolate(left.color[channel] as f32, right.color[channel] as f32).round()
+                            as u8
+                    }),
+                    alpha: interpolate(left.alpha, right.alpha),
+                });
+            }
+        }
+        sampled.extend(stops.into_iter().last());
         Ok(Self {
             position,
             spread: base.spread_method(),
-            stops,
+            stops: sampled,
         })
     }
 }

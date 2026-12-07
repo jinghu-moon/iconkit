@@ -12,7 +12,8 @@ test('loads complete pack indexes and requests thumbnails only for visible resul
   await page.goto('/')
   await expect(page.getByText('6,898 icons')).toBeVisible()
   expect(indexes.size).toBe(2)
-  expect([...indexes].every((url) => url.includes('/0.1.0-SNAPSHOT/'))).toBe(true)
+  const version = process.env.ICONKIT_PICKER_VERSION ?? '0.1.0-SNAPSHOT'
+  expect([...indexes].every((url) => new URL(url).pathname.split('/').includes(version))).toBe(true)
   expect(thumbs.size).toBeLessThanOrEqual(32)
   expect([...thumbs].some((url) => url.includes('_Send.png'))).toBe(false)
   const send = page.getByLabel('Search icons')

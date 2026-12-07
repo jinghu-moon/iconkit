@@ -2,6 +2,7 @@ import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.plugins.signing.SigningExtension
 
 plugins {
     alias(libs.plugins.android.library) apply false
@@ -11,7 +12,9 @@ plugins {
     alias(libs.plugins.paparazzi) apply false
 }
 
-val iconkitVersion = libs.versions.iconkit.get()
+val iconkitVersion = providers.gradleProperty("iconkitReleaseVersion").orElse(libs.versions.iconkit).get()
+val releaseDirectory = providers.gradleProperty("iconkitReleaseDirectory")
+val releaseSigning = providers.gradleProperty("iconkitReleaseSigning").orNull == "true"
 @Suppress("UNCHECKED_CAST")
 val iconkitPacks = extra["iconkitPacks"] as Map<String, Map<String, String>>
 val generatedPacks = iconkitPacks.filterKeys { it != "custom" }
@@ -21,6 +24,21 @@ allprojects {
 }
 
 val localRepository = layout.buildDirectory.dir("maven")
+if (releaseSigning) {
+    require(releaseDirectory.isPresent) { "Release signing requires a staging directory" }
+    val key = providers.environmentVariable("ICONKIT_SIGNING_KEY")
+    val password = providers.environmentVariable("ICONKIT_SIGNING_PASSWORD")
+    require(!key.orNull.isNullOrBlank()) { "Set ICONKIT_SIGNING_KEY to an ASCII-armored OpenPGP private key" }
+    configure(subprojects.filter { it.name != "kit-custom" }) {
+        pluginManager.withPlugin("maven-publish") {
+            pluginManager.apply("signing")
+            extensions.configure<SigningExtension> {
+                useInMemoryPgpKeys(key.get(), password.getOrElse(""))
+                sign(extensions.getByType<PublishingExtension>().publications)
+            }
+        }
+    }
+}
 configure(subprojects.filter { it.name.startsWith("kit-") }) {
     pluginManager.withPlugin("com.android.library") {
         pluginManager.apply("maven-publish")
@@ -40,22 +58,38 @@ configure(subprojects.filter { it.name.startsWith("kit-") }) {
                 withSourcesJar()
             }
         }
-        if (project.name == "kit-core") {
-            tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
-                from(layout.projectDirectory.dir("src/main/resources"))
-            }
-        }
         extensions.configure<PublishingExtension> {
             repositories.maven {
                 name = "iconkit"
                 val base = localRepository.get()
                 url = (if (project.name == "kit-custom") base.dir("internal") else base).asFile.toURI()
             }
+            if (project.name != "kit-custom" && releaseDirectory.isPresent) {
+                repositories.maven {
+                    name = "releaseStaging"
+                    url = rootProject.file(releaseDirectory.get()).resolve("maven").toURI()
+                }
+            }
             publications.register<MavenPublication>("release") {
                 artifactId = project.name.replaceFirst("kit-", "iconkit-")
+                if (releaseDirectory.isPresent && project.name != "kit-custom") {
+                    val docs = tasks.register<Jar>("publicationJavadocJar") {
+                        archiveClassifier.set("javadoc")
+                        from(rootProject.file("docs/01-iconkit-architecture-design.md"))
+                    }
+                    artifact(docs)
+                }
                 pom {
                     name.set(artifactId)
+                    description.set("Android Jetpack Compose ImageVector icons and components")
                     url.set("https://github.com/jinghu-moon/iconkit")
+                    scm {
+                        connection.set("scm:git:https://github.com/jinghu-moon/iconkit.git")
+                        url.set("https://github.com/jinghu-moon/iconkit")
+                    }
+                    developers {
+                        developer { id.set("jinghu-moon"); name.set("jinghu-moon") }
+                    }
                     val packLicense = iconkitPacks[project.name.removePrefix("kit-")]?.get("license") ?: "MIT"
                     if (packLicense != "Proprietary") {
                         licenses {
@@ -116,7 +150,52 @@ abstract class StageIconSources : DefaultTask() {
         }
     }
 }
+
+abstract class StageProjectLicense : DefaultTask() {
+    @get:InputFile abstract val licenseFile: RegularFileProperty
+    @get:Input abstract val licenseName: Property<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun stage() {
+        fileSystem.sync {
+            from(licenseFile) {
+                into("META-INF/licenses")
+                rename { licenseName.get() }
+            }
+            into(outputDirectory)
+        }
+    }
+}
+
+configure(listOf(project(":kit-core"), project(":kit-animated"))) {
+    pluginManager.withPlugin("com.android.library") {
+        val resources = tasks.register<StageProjectLicense>("stageProjectLicense") {
+            licenseFile.set(projectRoot.file("LICENSE"))
+            licenseName.set("${project.name.removePrefix("kit-")}.txt")
+            outputDirectory.set(layout.buildDirectory.dir("generated/iconkit/project-license"))
+        }
+        tasks.withType<Jar>().matching { it.name == "sourceReleaseJar" }.configureEach {
+            from(resources.flatMap { it.outputDirectory })
+        }
+        extensions.configure<LibraryAndroidComponentsExtension> {
+            onVariants { variant ->
+                requireNotNull(variant.sources.resources)
+                    .addGeneratedSourceDirectory(resources, StageProjectLicense::outputDirectory)
+            }
+        }
+    }
+}
 val publicPacks = generatedPacks.keys.map { project(":kit-$it") }
+if (releaseDirectory.isPresent) {
+    tasks.register("stagePublicRelease") {
+        dependsOn("exportIconCatalog", ":iconkit-picker:publishAllPublicationsToReleaseStagingRepository")
+        dependsOn((publicPacks + project(":kit-core") + project(":kit-animated")).map {
+            "${it.path}:publishAllPublicationsToReleaseStagingRepository"
+        })
+    }
+}
 val generateIcons = tasks.register<Exec>("generateIcons") {
     group = "iconkit"
     description = "Converts the enabled public source packs to static Kotlin."

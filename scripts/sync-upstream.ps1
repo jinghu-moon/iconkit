@@ -28,7 +28,8 @@ if (-not $git) {
 function Invoke-Git {
     param([string[]]$Arguments)
 
-    & $git.Source @Arguments
+    $options = if ($IsWindows) { @('-c', 'core.longpaths=true') } else { @() }
+    & $git.Source @options @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw "Git 命令失败（退出码 $LASTEXITCODE）: git $($Arguments -join ' ')"
     }

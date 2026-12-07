@@ -1,9 +1,30 @@
-[CmdletBinding()]
-param([switch]$IncludePrivate, [switch]$ReusePhase1)
+[CmdletBinding(DefaultParameterSetName = 'Development')]
+param(
+    [Parameter(ParameterSetName = 'Development')]
+    [switch]$IncludePrivate,
+    [Parameter(ParameterSetName = 'Development')]
+    [switch]$ReusePhase1,
+    [Parameter(Mandatory, ParameterSetName = 'Staged')]
+    [ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$')]
+    [string]$StagedVersion,
+    [Parameter(Mandatory, ParameterSetName = 'Published')]
+    [ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$')]
+    [string]$PublishedVersion
+)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$reports = Join-Path $root 'build/reports/iconkit/phase2'
+$version = if ($PublishedVersion) { $PublishedVersion } elseif ($StagedVersion) { $StagedVersion } else { '0.1.0-SNAPSHOT' }
+$reports = Join-Path $root $(if ($PublishedVersion) { "build/reports/iconkit/published/$version" }
+    elseif ($StagedVersion) { "build/reports/iconkit/release/$version" } else { 'build/reports/iconkit/phase2' })
+$repository = if ($PublishedVersion) { 'https://repo.maven.apache.org/maven2/' }
+    elseif ($StagedVersion) { "$root/build/releases/$version/maven" } else { "$root/build/maven" }
+$catalogRoot = if ($StagedVersion) { "$root/build/releases/$version/pages" }
+    elseif (!$PublishedVersion) { "$root/build/generated/iconkit" }
+if ($StagedVersion -and !(Test-Path -LiteralPath "$root/build/releases/$version/SHA256SUMS" -PathType Leaf)) {
+    throw 'StagedVersion requires a verified public staging directory'
+}
+if ($PublishedVersion -like '*-SNAPSHOT') { throw 'PublishedVersion requires an immutable version' }
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('IconKit picker consumer ' + [guid]::NewGuid())
 $wrapper = Join-Path $root $(if ($IsWindows) { 'gradlew.bat' } else { 'gradlew' })
 $web = Join-Path $root 'preview/web-host'
@@ -31,6 +52,7 @@ function Test-Archive([string]$Path, [bool]$Sample) {
 
 Push-Location $root
 try {
+    if ($PSCmdlet.ParameterSetName -eq 'Development') {
     if (!$ReusePhase1) {
         $phase1Arguments = @()
         if ($IncludePrivate) { $phase1Arguments += '-IncludePrivate' }
@@ -71,17 +93,22 @@ try {
         if (@($index | Where-Object pack -eq 'custom').Count -eq 0) { throw 'Missing internal Custom index' }
         Assert-EvidenceFile "$generated/internal/catalog/v1/io.github.jinghu-moon/iconkit-custom/0.1.0-SNAPSHOT/index.json"
     }
+    }
 
     $fixture = Join-Path $root 'regression/consumer'
     Copy-Item "$fixture/src" "$workspace/app" -Recurse
-    Copy-Item "$root/gradle/libs.versions.toml" "$workspace/gradle"
+    $versions = Get-Content "$root/gradle/libs.versions.toml" -Raw
+    $versions -replace '(?m)^iconkit = "[^"]+"$', "iconkit = `"$version`"" |
+        Set-Content "$workspace/gradle/libs.versions.toml"
     Copy-Item "$root/gradle.properties" $workspace
-    $settings = (Get-Content "$fixture/settings.gradle.kts" -Raw) -replace
-        'pluginManagement \{\s+repositories \{', @'
+    $settings = Get-Content "$fixture/settings.gradle.kts" -Raw
+    if (!$PublishedVersion) {
+        $settings = $settings -replace 'pluginManagement \{\s+repositories \{', @'
 pluginManagement {
     repositories {
         maven { url = uri(providers.gradleProperty("iconkitRepository").get()) }
 '@
+    }
     $settings + [char]10 + 'include(":app")' | Set-Content "$workspace/settings.gradle.kts"
     $flavor = @'
     flavorDimensions += "channel"
@@ -96,13 +123,13 @@ pluginManagement {
     Set-Content "$workspace/app/build.gradle.kts" $appBuild
     $source = "$workspace/app/src/main/kotlin/com/iconkit/consumer"
     Copy-Item "$fixture/packs/tabler-both.kt" "$source/SelectedIcon.kt"
-    $properties = @('-p', $workspace, "-PiconkitRepository=$root/build/maven", '-PiconkitPack=tabler-both')
+    $properties = @('-p', $workspace, "-PiconkitRepository=$repository", '-PiconkitPack=tabler-both')
     $release = @(':app:assembleDemoRelease', ':app:bundleDemoRelease', ':app:dependencies', '--configuration', 'demoReleaseRuntimeClasspath')
     Invoke-Gradle ($properties + $release) 'without-picker'
     $apk = "$workspace/app/build/outputs/apk/demo/release/app-demo-release-unsigned.apk"
     $aab = "$workspace/app/build/outputs/bundle/demoRelease/app-demo-release.aab"
     $original = (Get-FileHash -LiteralPath $apk).Hash
-    $plugin = '    id("io.github.jinghu-moon.iconkit-picker") version "0.1.0-SNAPSHOT"'
+    $plugin = '    id("io.github.jinghu-moon.iconkit-picker") version "{0}"' -f $version
     Set-Content "$workspace/app/build.gradle.kts" $appBuild.Replace('plugins {', ('plugins {' + [char]10 + $plugin))
     Invoke-Gradle ($properties + $release) 'with-picker'
     if ((Get-FileHash -LiteralPath $apk).Hash -ne $original) { throw 'Picker changed the release APK' }
@@ -112,13 +139,15 @@ pluginManagement {
     }
     $launcher = Join-Path $workspace 'launch.ps1'
     @'
-param($Wrapper, $Workspace, $Root)
-& $Wrapper -p $Workspace --no-daemon --console=plain "-PiconkitRepository=$Root/build/maven" "-PiconkitPickerCatalogDir=$Root/build/generated/iconkit" -PiconkitPack=tabler-both -PiconkitPickerConfiguration=demoReleaseRuntimeClasspath -PiconkitPickerNoOpen=true :app:iconkitPicker
+param($Wrapper, $Workspace, $Repository, $Catalog)
+$properties = @("-PiconkitRepository=$Repository", '-PiconkitPack=tabler-both', '-PiconkitPickerConfiguration=demoReleaseRuntimeClasspath', '-PiconkitPickerNoOpen=true')
+if ($Catalog) { $properties += "-PiconkitPickerCatalogDir=$Catalog" }
+& $Wrapper -p $Workspace --no-daemon --console=plain @properties :app:iconkitPicker
 exit $LASTEXITCODE
 '@ | Set-Content $launcher
     $serverLog = Join-Path $reports 'picker.log'
     $serverError = Join-Path $reports 'picker-error.log'
-    $launchArgs = '-NoProfile -File "{0}" "{1}" "{2}" "{3}"' -f $launcher, $wrapper, $workspace, $root
+    $launchArgs = '-NoProfile -File "{0}" "{1}" "{2}" "{3}" "{4}"' -f $launcher, $wrapper, $workspace, $repository, $catalogRoot
     $launch = @{
         ArgumentList = $launchArgs
         RedirectStandardOutput = $serverLog
@@ -136,6 +165,7 @@ exit $LASTEXITCODE
         }
         if (-not $url) { throw "Picker did not start. See $serverLog and $serverError" }
         $env:ICONKIT_PICKER_URL = $url
+        $env:ICONKIT_PICKER_VERSION = $version
         $env:ICONKIT_PICKER_SNIPPET = "$source/CopiedIcon.kt"
         Push-Location $web
         try {
@@ -145,7 +175,7 @@ exit $LASTEXITCODE
             if ($LASTEXITCODE) { throw 'Picker browser tests failed' }
         } finally { Pop-Location }
     } finally {
-        Remove-Item Env:ICONKIT_PICKER_URL, Env:ICONKIT_PICKER_SNIPPET -ErrorAction SilentlyContinue
+        Remove-Item Env:ICONKIT_PICKER_URL, Env:ICONKIT_PICKER_VERSION, Env:ICONKIT_PICKER_SNIPPET -ErrorAction SilentlyContinue
         if (-not $server.HasExited) {
             if ($IsWindows) { taskkill /PID $server.Id /T /F | Out-Null }
             else { Stop-Process -Id $server.Id }

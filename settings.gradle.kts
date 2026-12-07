@@ -21,8 +21,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "iconkit"
 
-include(":kit-core", ":sample", ":pixel-diff")
+include(":kit-core", ":kit-animated", ":sample", ":pixel-diff")
 project(":kit-core").projectDir = file("modules/kit-core")
+project(":kit-animated").projectDir = file("modules/kit-animated")
 val packFile = file("icons.toml")
 val definition = org.tomlj.Toml.parse(packFile.toPath())
 check(!definition.hasErrors()) { definition.errors().joinToString("\n") }

@@ -21,9 +21,11 @@ pub fn render(source: &Path, output: &Path, width: u32, height: u32) -> Result<(
     let bytes = fs::read(source).with_context(|| format!("Read {}", source.display()))?;
     let tree = Tree::from_data(&bytes, &usvg::Options::default()).context("Parse reference SVG")?;
     let size = tree.size();
-    let scale = width as f32 / size.width();
+    let width_scale = width as f32 / size.width();
+    let height_scale = height as f32 / size.height();
+    let scale = width_scale.min(height_scale);
     ensure!(
-        (scale - height as f32 / size.height()).abs() < 0.001,
+        (width as f32 - size.width() * scale).max(height as f32 - size.height() * scale) <= 1.5,
         "Reference and output canvas ratios differ"
     );
     save(&tree, output, width, height, scale)

@@ -25,9 +25,10 @@ class PixelComparisonTest {
     fun distinguishesTheInclusiveRatioThresholdFromFailure() {
         val reference = canvas(40, 25)
         val composed = canvas(40, 25)
-        for (x in 0 until 3) composed.setRGB(x, 0, 0xff000000.toInt())
+        for (x in 0 until 5) composed.setRGB(x, 0, 0xff000000.toInt())
+        assertEquals(0.005, comparePixels(reference, composed).ratio, 0.0)
         assertEquals("warn", comparePixels(reference, composed).status)
-        composed.setRGB(3, 0, 0xffff0000.toInt())
+        composed.setRGB(5, 0, 0xffff0000.toInt())
         assertEquals("fail", comparePixels(reference, composed).status)
     }
 

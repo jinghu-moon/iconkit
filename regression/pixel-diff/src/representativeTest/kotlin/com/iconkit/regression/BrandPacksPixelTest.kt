@@ -15,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class BrandPacksPixelTest {
-    private val snapshots = PixelSnapshots(samplesPerAxis = 3)
+    private val snapshots = PixelSnapshots(maximumSamples = 3)
 
     @get:Rule val paparazzi = snapshots.paparazzi
 

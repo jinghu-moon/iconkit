@@ -28,6 +28,33 @@ publishing.repositories.maven {
     name = "iconkit"
     url = rootProject.layout.buildDirectory.dir("maven").get().asFile.toURI()
 }
+providers.gradleProperty("iconkitReleaseDirectory").orNull?.let { directory ->
+    publishing.repositories.maven {
+        name = "releaseStaging"
+        url = rootProject.file(directory).resolve("maven").toURI()
+    }
+    val javadocJar = tasks.register<Jar>("javadocJar") {
+        archiveClassifier.set("javadoc")
+        from(tasks.javadoc)
+    }
+    publishing.publications.withType<MavenPublication>().configureEach {
+        if (name == "pluginMaven") artifact(javadocJar)
+        pom {
+            name.set("IconKit Picker")
+            description.set("Browse the IconKit packs resolved by an Android app")
+            url.set("https://github.com/jinghu-moon/iconkit")
+            licenses { license { name.set("MIT"); url.set("https://spdx.org/licenses/MIT.html") } }
+            scm {
+                connection.set("scm:git:https://github.com/jinghu-moon/iconkit.git")
+                url.set("https://github.com/jinghu-moon/iconkit")
+            }
+            developers { developer { id.set("jinghu-moon"); name.set("jinghu-moon") } }
+        }
+    }
+}
+tasks.withType<Jar>().configureEach {
+    from(rootProject.file("LICENSE")) { into("META-INF/licenses"); rename { "picker.txt" } }
+}
 
 val web = rootProject.layout.projectDirectory.dir("preview/web-host")
 val windows = System.getProperty("os.name").startsWith("Windows")

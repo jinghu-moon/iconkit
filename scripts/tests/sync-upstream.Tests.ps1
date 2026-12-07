@@ -5,7 +5,7 @@ $candidate = Join-Path $root 'candidate'
 $lock = Join-Path $candidate 'icons.lock'
 $script = Join-Path $candidate 'scripts/sync-upstream.ps1'
 $target = Join-Path $candidate 'assets/upstream/tabler'
-$variables = @('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')
+$variables = @('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1')
 $saved = @{}
 foreach ($name in $variables) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 
@@ -107,7 +107,32 @@ exit $LASTEXITCODE
     $lobe = (Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json).libraries.'lobe-icons'
     Require-Equal '@lobehub/icons-static-svg@1.10.0' $lobe.tag
     Require-Equal $staticCommit $lobe.commit
-    Write-Host 'Tabler and Lobe synchronization fixtures passed.'
+    $env:GIT_CONFIG_COUNT = '2'
+    $env:GIT_CONFIG_KEY_1 = $env:GIT_CONFIG_KEY_0
+    $env:GIT_CONFIG_VALUE_1 = 'https://github.com/tabler/tabler-icons.git'
+    Remove-Item -LiteralPath $lock
+    $workers = @()
+    try {
+        foreach ($lib in 'tabler', 'lobe-icons') {
+            $workers += Start-Job -ArgumentList $script, $lib, $staticCommit -ScriptBlock {
+                param($SyncScript, $Lib, $Commit)
+                $messages = & pwsh -NoProfile -File $SyncScript -lib $Lib -Ref $Commit -Sparse 2>&1 | Out-String
+                if ($LASTEXITCODE) { throw "Concurrent sync failed for $Lib" }
+                Write-Output $messages
+            }
+        }
+        $workers | Wait-Job -Timeout 60 | Out-Null
+        foreach ($worker in $workers) {
+            Receive-Job $worker -ErrorAction Stop
+            Require-Equal 'Completed' $worker.State
+        }
+        $concurrent = (Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json).libraries
+        Require-Equal $staticCommit $concurrent.tabler.commit
+        Require-Equal $staticCommit $concurrent.'lobe-icons'.commit
+    } finally {
+        $workers | Remove-Job -Force
+    }
+    Write-Host 'Tabler, Lobe, and concurrent synchronization fixtures passed.'
 } finally {
     foreach ($name in $variables) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $root -Recurse -Force

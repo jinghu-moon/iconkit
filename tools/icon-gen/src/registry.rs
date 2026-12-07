@@ -11,19 +11,24 @@ use crate::{
 
 const CHUNK_SIZE: usize = 128;
 
-pub fn export(root: &Path, include_private: bool, packs: &[String]) -> Result<()> {
+pub fn export(root: &Path, include_private: bool, packs: &[String], pixel: bool) -> Result<()> {
     let root = root.canonicalize()?;
     let config = Config::read(&root)?;
-    let public = Manifest::read(&root, &config, false)?;
+    let public = (!pixel || !include_private)
+        .then(|| Manifest::read(&root, &config, false))
+        .transpose()?;
     let private = include_private
         .then(|| Manifest::read(&root, &config, true))
         .transpose()?;
     let visible = public
-        .icons
         .iter()
+        .flat_map(|manifest| &manifest.icons)
         .chain(private.iter().flat_map(|manifest| &manifest.icons));
     let icons = visible
-        .filter(|icon| packs.is_empty() || packs.contains(&icon.pack))
+        .filter(|icon| {
+            (!pixel || (icon.pack == "custom") == include_private)
+                && (packs.is_empty() || packs.contains(&icon.pack))
+        })
         .collect::<Vec<_>>();
     for pack in packs {
         ensure!(
@@ -33,7 +38,7 @@ pub fn export(root: &Path, include_private: bool, packs: &[String]) -> Result<()
     }
     let registry = config::relative(&config.global.registry_output)?;
     let mut components = registry.components();
-    let output = components
+    let mut output = components
         .by_ref()
         .take_while(|component| component.as_os_str() != "kotlin")
         .collect::<std::path::PathBuf>();
@@ -41,6 +46,18 @@ pub fn export(root: &Path, include_private: bool, packs: &[String]) -> Result<()
         output.starts_with("sample/build/") && components.count() > 0,
         "Invalid sample registry output"
     );
+    let package = if pixel {
+        "com.iconkit.regression"
+    } else {
+        "com.iconkit.sample"
+    };
+    if pixel {
+        output = if include_private {
+            "regression/pixel-diff/build/generated/iconkit/internal".into()
+        } else {
+            "regression/pixel-diff/build/generated/iconkit/public".into()
+        };
+    }
     let destination = root.join(output);
     let parent = destination.parent().context("Missing registry parent")?;
     fs::create_dir_all(parent)?;
@@ -49,14 +66,13 @@ pub fn export(root: &Path, include_private: bool, packs: &[String]) -> Result<()
         "Registry output outside repository"
     );
     let stage = tempfile::tempdir_in(parent)?;
-    let sources = stage.path().join("kotlin/com/iconkit/sample");
+    let sources = stage.path().join("kotlin").join(package.replace('.', "/"));
     let assets = stage.path().join("assets");
     fs::create_dir_all(&sources)?;
     fs::create_dir_all(&assets)?;
     let mut entries = Vec::new();
-    let mut dispatcher = String::from(
-        "package com.iconkit.sample\n\nimport androidx.compose.ui.graphics.vector.ImageVector\n\n",
-    );
+    let mut dispatcher =
+        format!("package {package}\n\nimport androidx.compose.ui.graphics.vector.ImageVector\n\n");
     dispatcher.push_str("internal fun findVector(index: Int, stroke: Float? = null): ImageVector? = when (index / 128) {\n");
     for (chunk, icons) in icons.chunks(CHUNK_SIZE).enumerate() {
         writeln!(
@@ -108,13 +124,13 @@ pub fn export(root: &Path, include_private: bool, packs: &[String]) -> Result<()
                 .and_then(|rest| rest.split('/').next());
             value["index"] = json!(index);
             value["upstreamVersion"] = library
-                .and_then(|library| public.upstream.get(library)?.get("tag"))
+                .and_then(|library| public.as_ref()?.upstream.get(library)?.get("tag"))
                 .cloned()
                 .unwrap_or_default();
             entries.push(value);
         }
-        let mut code = String::from(
-            "package com.iconkit.sample\n\nimport androidx.compose.ui.graphics.vector.ImageVector\n",
+        let mut code = format!(
+            "package {package}\n\nimport androidx.compose.ui.graphics.vector.ImageVector\n"
         );
         for import in imports {
             writeln!(code, "{import}").unwrap();

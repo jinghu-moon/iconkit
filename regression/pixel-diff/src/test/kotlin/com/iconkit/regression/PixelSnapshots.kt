@@ -22,17 +22,23 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 
-internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
+internal class PixelSnapshots(
+    private val maximumSamples: Int = 1,
+    private val includeDiagnostics: Boolean = java.lang.Boolean.getBoolean("iconkit.pixelDiagnostics"),
+) {
+    private val frameLimit = 4096
     private lateinit var frame: BufferedImage
 
     val paparazzi = Paparazzi(
+        theme = "IconKitPixelTheme",
         deviceConfig = DeviceConfig.PIXEL_5.copy(
             density = Density.MEDIUM,
-            screenWidth = 512 * samplesPerAxis,
-            screenHeight = 512 * samplesPerAxis,
+            screenWidth = frameLimit,
+            screenHeight = frameLimit,
             softButtons = false,
         ),
         renderingMode = SessionParams.RenderingMode.SHRINK,
+        useDeviceResolution = true,
         snapshotHandler = object : SnapshotHandler {
             override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int) =
                 object : SnapshotHandler.FrameHandler {
@@ -55,15 +61,19 @@ internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
         stroke: Double? = null,
         displayHeight: Float = icon.defaultHeight.value,
         tint: Color? = null,
-    ) {
+        enforceThreshold: Boolean = true,
+        entry: JSONObject? = null,
+    ): JSONObject {
         val height = (displayHeight * 8).roundToInt()
         val width = (height * icon.defaultWidth.value / icon.defaultHeight.value).roundToInt()
+        val samplesPerAxis = minOf(maximumSamples, frameLimit / maxOf(width, height))
+        require(samplesPerAxis >= 1) { "Canvas ${width}×${height} exceeds Paparazzi's frame limit" }
         val root = File(requireNotNull(System.getProperty("iconkit.root")))
         val executable = requireNotNull(System.getProperty("iconkit.generator"))
         val directory = File(requireNotNull(System.getProperty("iconkit.pixelReports")), name)
         directory.mkdirs()
         val reference = File(directory, "reference.png")
-        val rawReference = if (samplesPerAxis == 1) reference else File(directory, "reference-samples.png")
+        val rawReference = File(directory, "reference-samples.png")
         val original = File(relative).let { if (it.isAbsolute) it else File(root, relative) }
         val source = if (tint == null) original else File(directory, "tinted.svg").apply {
             val svg = original.readText()
@@ -77,7 +87,8 @@ internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
             .start()
         val diagnostics = process.inputStream.bufferedReader().use { it.readText() }
         check(process.waitFor() == 0) { diagnostics }
-        val referenceFrame = averageSamples(renderOnBackground(ImageIO.read(rawReference)), samplesPerAxis)
+        val referenceSamples = ImageIO.read(rawReference)
+        val referenceFrame = averageSamples(renderOnBackground(referenceSamples), samplesPerAxis)
         ImageIO.write(referenceFrame, "png", reference)
         paparazzi.snapshot(name = name) {
             val bounds = Modifier.requiredSize(renderWidth.dp, renderHeight.dp).background(Color(0xff303030))
@@ -85,10 +96,8 @@ internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
             else Icon(icon, contentDescription = null, modifier = bounds, tint = tint)
         }
 
+        checkFrame(frame, renderWidth, renderHeight)
         if (samplesPerAxis > 1) ImageIO.write(frame, "png", File(directory, "compose-samples.png"))
-        check(frame.width == renderWidth && frame.height == renderHeight) {
-            "Expected a ${renderWidth}×${renderHeight} screenshot, received ${frame.width}×${frame.height}"
-        }
         val composeFrame = averageSamples(frame, samplesPerAxis)
         ImageIO.write(composeFrame, "png", File(directory, "compose.png"))
         val diff = comparePixels(referenceFrame, composeFrame)
@@ -98,8 +107,24 @@ internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
             .put("background", "#303030").put("environment", "Paparazzi · Pixel 5 · mdpi")
             .put("differentPixels", diff.differences).put("diffRatio", diff.ratio).put("status", diff.status)
             .put("samplesPerAxis", samplesPerAxis)
+        val transparentSamples = File(directory, "compose-transparent-samples.png")
+        if (includeDiagnostics) {
+            paparazzi.snapshot(name = "$name-transparent") {
+                val bounds = Modifier.requiredSize(renderWidth.dp, renderHeight.dp)
+                if (tint == null) ColorIcon(icon, contentDescription = null, modifier = bounds)
+                else Icon(icon, contentDescription = null, modifier = bounds, tint = tint)
+            }
+            checkFrame(frame, renderWidth, renderHeight)
+            ImageIO.write(frame, "png", transparentSamples)
+            report.put("diagnostics", diagnosePixels(referenceSamples, frame, samplesPerAxis))
+        } else {
+            java.nio.file.Files.deleteIfExists(transparentSamples.toPath())
+        }
         if (stroke != null) report.put("stroke", stroke)
-        if (iconId != null) {
+        if (entry != null) {
+            report.put("iconId", entry.getString("iconId")).put("sourceSha", entry.getString("sourceSha"))
+            report.put("version", entry.optString("upstreamVersion"))
+        } else if (iconId != null) {
             val internal = iconId.startsWith("custom/")
             val manifestPath = if (internal) "internal/manifest.json" else "manifest.json"
             val manifest = JSONObject(File(root, "build/generated/iconkit/$manifestPath").readText())
@@ -112,7 +137,14 @@ internal class PixelSnapshots(private val samplesPerAxis: Int = 1) {
             report.put("version", manifest.optJSONObject("upstream")?.optJSONObject(library)?.optString("tag").orEmpty())
         }
         File(directory, "result.json").writeText(report.toString() + "\n")
-        assertNotEquals("See $directory (diff ratio ${diff.ratio})", "fail", diff.status)
+        if (enforceThreshold) assertNotEquals("See $directory (diff ratio ${diff.ratio})", "fail", diff.status)
+        return report
+    }
+
+    private fun checkFrame(image: BufferedImage, width: Int, height: Int) {
+        check(image.width == width && image.height == height) {
+            "Expected a ${width}x${height} screenshot, received ${image.width}x${image.height}"
+        }
     }
 
     private fun averageSamples(image: BufferedImage, scale: Int): BufferedImage {

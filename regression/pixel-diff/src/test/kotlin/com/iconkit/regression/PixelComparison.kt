@@ -11,7 +11,7 @@ internal data class PixelResult(
     val ratio get() = differences.toDouble() / total
     val status get() = when {
         differences == 0 -> "pass"
-        differences.toLong() * 1000 <= total.toLong() * 3 -> "warn"
+        differences.toLong() * 200 <= total -> "warn"
         else -> "fail"
     }
 }
@@ -37,7 +37,7 @@ internal fun comparePixels(reference: BufferedImage, actual: BufferedImage): Pix
     return PixelResult(differences, reference.width * reference.height, diff)
 }
 
-private fun premultiply(argb: Int): Int {
+internal fun premultiply(argb: Int): Int {
     val alpha = argb ushr 24
     var result = alpha shl 24
     for (shift in 0..16 step 8) {

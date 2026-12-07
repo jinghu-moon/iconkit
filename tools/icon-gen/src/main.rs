@@ -6,6 +6,7 @@ mod generate;
 mod gradient;
 mod kotlin;
 mod overrides;
+mod quality;
 mod reference;
 mod registry;
 mod svg;
@@ -38,10 +39,23 @@ enum Command {
         include_private: bool,
         #[arg(long, value_delimiter = ',')]
         packs: Vec<String>,
+        #[arg(long)]
+        pixel: bool,
     },
     Compare {
         before: PathBuf,
         after: PathBuf,
+    },
+    MergeQuality {
+        manifest: PathBuf,
+        reports: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        contract: String,
+        #[arg(long)]
+        internal: bool,
+        #[arg(long)]
+        strict: bool,
     },
     RenderRef {
         source: PathBuf,
@@ -72,8 +86,17 @@ fn main() -> ExitCode {
             project_root,
             include_private,
             packs,
-        }) => registry::export(&project_root, include_private, &packs),
+            pixel,
+        }) => registry::export(&project_root, include_private, &packs, pixel),
         Some(Command::Compare { before, after }) => changes::report(&before, &after),
+        Some(Command::MergeQuality {
+            manifest,
+            reports,
+            output,
+            contract,
+            internal,
+            strict,
+        }) => quality::merge(&manifest, &reports, &output, &contract, internal, strict),
         Some(Command::Generate {
             project_root,
             pack,

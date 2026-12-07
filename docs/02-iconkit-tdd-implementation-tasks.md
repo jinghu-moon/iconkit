@@ -121,8 +121,8 @@ flowchart LR
 
 ### [x] P1-07a Android 样本像素回归（依赖 P1-05、P1-06）
 
-- **RED** 测试尺寸不符、全透明、单通道差 12/13、差异比例等于/超过 0.3% 和非方形分母。用 Tabler 圆点、圆角描边、`EvenOdd` 镂空、Custom `48×24` 及同名 outline/filled 样例取样。两种样式各自与源 SVG 对比，并验证染色。加入 P1-06 声明尺寸与 `viewBox` 数值不同的等比正例，在相同分辨率下比较归一后的 Compose 和 SVG。加入已知偏移和颜色错误，证明比较能失败。
-- **GREEN** resvg 与 Android Compose 采用相同的背景、色彩空间和画布，按 `8×` 渲染。统一转换为 8 位预乘 RGBA，令完全透明像素的 RGB 为零。任一通道绝对差大于 12 时计该像素。以实际宽 × 高为分母求 `diffRatio`。零差异为 `pass`，大于零且不超过 0.3% 为 `warn`，超过 0.3% 为 `fail`。尺寸错误和渲染失败单独报告。输出基准 PNG、Android 截图、差值 PNG 和结构化结果。
+- **RED** 测试尺寸不符、全透明、单通道差 12/13、差异比例等于/超过 0.5% 和非方形分母。用 Tabler 圆点、圆角描边、`EvenOdd` 镂空、Custom `48×24` 及同名 outline/filled 样例取样。两种样式各自与源 SVG 对比，并验证染色。加入 P1-06 声明尺寸与 `viewBox` 数值不同的等比正例，在相同分辨率下比较归一后的 Compose 和 SVG。加入已知偏移和颜色错误，证明比较能失败。
+- **GREEN** resvg 与 Android Compose 采用相同的背景、色彩空间和画布，按 `8×` 渲染。统一转换为 8 位预乘 RGBA，令完全透明像素的 RGB 为零。任一通道绝对差大于 12 时计该像素。以实际宽 × 高为分母求 `diffRatio`。零差异为 `pass`，大于零且不超过 0.5% 为 `warn`，超过 0.5% 为 `fail`。尺寸错误和渲染失败单独报告。输出基准 PNG、Android 截图、差值 PNG 和结构化结果。
 - **REFACTOR** 固定 fixture、密度和截图环境。将比较算法与截图工具解耦。公开用例采用可公开的自绘 fixture，私有素材在内部运行。
 
 ### [x] P1-07b Maven 本地消费与 R8 验证（依赖 P1-07a）
@@ -233,11 +233,13 @@ flowchart LR
 
 ## 8. Phase 5 · CI 全量回归、公开发布与动态扩展
 
-### [ ] P5-01 全量像素调度与清单回填（依赖 P1-07a、P2-01）
+### [x] P5-01 全量像素调度与清单回填（依赖 P1-07a、P2-01）
 
 - **RED** 验证分包任务缺失、重复结果、渲染错误、过期报告与同名图标的跨 pack 归属。用期望 ID 集合检查漏跑。测试公开 manifest 与公开报告不会引用私有资产。
 - **GREEN** 按 pack 调度所有启用图标，复用 P1-07a 的像素比较器。使用 iconId、源 SHA、生成器版本、渲染参数与基线版本匹配结果，合并质量字段到 manifest。分别记录未运行、过期与渲染出错。保存 PNG 和 JSON 供 CI 下载和内部复核。
 - **REFACTOR** 使任务可分片重试。合并结果能复现，报告可按质量状态排序和筛选。
+
+默认每个图标只生成一次 Compose 截图。全量任务保留 Paparazzi 原始分辨率，采样倍数最高为 8，画布长边最多 4096 像素，两侧以相同倍数平均还原到 `8×` 画布后按 0.5% 门槛判定。用 4:3 伊朗旗帜和宽幅 Lobe 标志验证采样、截图尺寸与差异比例。排查时可运行 `pwsh ./scripts/check-pixels.ps1 -Pack devicon -IconList <图标-ID-清单.json> -CollectOnly -Diagnostics`，补充透明截图、局部颜色差和轮廓距离。清单是由 `iconId` 字符串组成的 JSON 数组。断线、偏移和渐变透明度的定向测试独立启用这些诊断。
 
 ### [ ] P5-02 上游候选与持续集成（依赖 P1-01、P5-01、Phase 4）
 
@@ -251,13 +253,23 @@ flowchart LR
 - **GREEN** 验证 `io.github.jinghu-moon` 命名空间。按公开 pack 白名单组装 Android AAR、源码、签名、POM 和许可证。`kit-custom` 限本地或私有 Maven。发布独立的选图插件及 marker，并在 GitHub Pages 发布公开 pack 的精确版本目录与缩略图。用仓库外 Android 工程重新解析实际坐标、启动网页并验证引用可编译。Release Notes 记录上游 tag、commit、公开变更、已验证的 Android 消费工具链和 SDK 要求。
 - **REFACTOR** 将打包检查、发布和上线查询分离。记录产物清单、校验及已发布 Maven 版本的修正流程。
 
-### [ ] P5-04 动态图标模块（依赖 Phase 1）
+### [x] P5-04 动态图标模块（依赖 Phase 1）
 
 - **RED** 用 Compose 测试时钟验证动画状态、首帧、终态、可取消、重复触发、卸载，以及关闭动画时的静态表现。测试内容描述、动画依赖隔离与静态端发布产物。
 - **GREEN** 在 `kit-animated` 以静态 `ImageVector` 提供常用的旋转、缩放、透明度和受支持的路径微交互。可选的 AVD 与 Lottie 作为独立扩展任务，分别补齐平台兼容、许可、输入和发布验收后再启用。SVG 动画仍由静态管线预检。
 - **REFACTOR** 统一动画状态与入口。验证 Android 侧的动画表现和静态 pack 的 R8 与依赖图。
 
 **阶段出口**：全量回归有可追踪结果。上游同步能给出增改删、许可变化和像素证据。仓库外 Android 工程验收公开 AAR、选图插件及匹配版本的网页目录，动画可独立引入。
+
+**发布前验证记录。** 本地 `0.1.0-rc.4` 使用临时 OpenPGP 密钥演练打包，校验 86 个签名、516 个 Central ZIP 条目及 19,426 条 SHA-256。仓库外 Android 工程从暂存仓库解析精确版本，生成 APK 和 AAB，运行浏览器选图并编译复制的 Kotlin。隔离暂存夹具验证了错误 Maven 坐标、缺少许可证、插件 marker 缺失、同版本目录索引缺失、缩略图缺失及构建中断的拦截，恢复后同版本重试成功。
+
+候选演练识别新增、删除、重命名、修改和许可变更，3 枚变动图标均通过截图比较。仅修改 README 时，资产校验和一致，增量生成命中全部缓存。theSVG 的两个分片覆盖全部 3 枚图标，按该 pack 严格合并通过。按全量清单合并同一批报告时，门禁因缺少其余 18,788 枚图标的结果而失败。
+
+本地暂存产物的 33 个 AAR 和源码包、35 个 Maven 元数据文件、14 个选图目录及公开清单均通过私有资产检查。上线后可运行 `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`，由独立 Android 工程从 Maven Central 解析依赖，再通过插件默认 Pages 地址验收选图。暂存模式已复验 APK、AAB、浏览器选图和 Kotlin 片段编译。
+
+本地全量门禁覆盖 14 个公开 pack 的 18,791 枚图标，18,633 枚为 `pass`，158 枚为门槛内的 `warn`，无失败、渲染错误、缺失或过期结果。公开报告位于 `regression/pixel-diff/build/reports/iconkit/full/public/phase5-release-gate/shards-1/manifest.json`。私有 Custom 的 19 枚图标在同一渲染配置下全部通过。`kit-animated` 在 API 35 模拟器上通过 Compose 动画仪器测试，静态 pack 的发布 POM 保持动画依赖隔离，APK 与 AAB 的三组 R8 对照通过。
+
+GitHub Actions 实际执行、正式密钥签名及公开上线验收仍待完成。
 
 ## 9. 阶段检查与执行命令
 

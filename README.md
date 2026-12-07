@@ -76,4 +76,24 @@ Replay the recorded Tabler version with:
 pwsh -File scripts/sync-upstream.ps1 -lib tabler -Sparse
 ```
 
+To inspect a proposed upstream update, run `pwsh -File scripts/check-upstream-candidate.ps1 -Lib tabler`.
+It checks the candidate in a detached worktree and records the lock patch, icon and license changes, and pixel evidence for the changed icons.
+
+## Release staging
+
+From a checkout with the locked upstream assets available, run:
+
+```powershell
+pwsh -File scripts/check-pixels.ps1 -Run release-preflight
+pwsh -File scripts/stage-release.ps1 -Version 0.1.0 -Sign
+pwsh -File scripts/check-phase2.ps1 -StagedVersion 0.1.0
+```
+
+Set `ICONKIT_SIGNING_KEY` to the ASCII-armored OpenPGP private key and `ICONKIT_SIGNING_PASSWORD` when the key has a passphrase.
+Staging writes the local Maven repository, versioned Pages catalog, Central Portal ZIP, checksums, and release notes to `build/releases/<version>`.
+After release approval, verify the namespace in Central Portal, upload the signed ZIP for validation, and deploy the contents of `pages/` to the IconKit GitHub Pages site while preserving previously published catalog versions.
+Publish the validated Central deployment, then verify it with `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`.
+The external Android consumer resolves the artifacts from Maven Central and uses the picker's default Pages URL.
+Correct an already published artifact with a new version and a matching catalog.
+
 IconKit's own code is available under the [MIT license](LICENSE). The Tabler, Lucide, and Phosphor notices accompany each pack's sources and binaries.

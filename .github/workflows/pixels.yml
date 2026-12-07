@@ -1,0 +1,66 @@
+name: Full pixel regression
+
+on:
+  schedule:
+    - cron: '20 19 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        pack: [tabler-outline, tabler-filled, lucide, phosphor-thin, phosphor-light, phosphor-regular, phosphor-bold, phosphor-fill, phosphor-duotone, lobe-icons, devicon, thesvg, flag-icons-4x3, flag-icons-1x1]
+        shard: [0, 1]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-37.2" "build-tools;37.0.0"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/sync-upstream.ps1 -Sparse
+          ./scripts/check-pixels.ps1 -Run ci -Pack ${{ matrix.pack }} -Shards 2 -Shard ${{ matrix.shard }} -RenderOnly
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pixels-${{ matrix.pack }}-${{ matrix.shard }}
+          path: regression/pixel-diff/build/reports/iconkit/full/public/ci/shards-2
+
+  verify:
+    if: always()
+    needs: render
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pixels-*
+          merge-multiple: true
+          path: regression/pixel-diff/build/reports/iconkit/full/public/ci/shards-2
+      - shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-37.2" "build-tools;37.0.0"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/sync-upstream.ps1 -Sparse
+          ./scripts/check-pixels.ps1 -Run ci -Shards 2 -MergeOnly
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pixel-quality-manifest
+          path: regression/pixel-diff/build/reports/iconkit/full/public/ci/shards-2/manifest.json
