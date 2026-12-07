@@ -241,7 +241,7 @@ flowchart LR
 
 默认每个图标只生成一次 Compose 截图。全量任务保留 Paparazzi 原始分辨率，采样倍数最高为 8，画布长边最多 4096 像素，两侧以相同倍数平均还原到 `8×` 画布后按 0.5% 门槛判定。用 4:3 伊朗旗帜和宽幅 Lobe 标志验证采样、截图尺寸与差异比例。排查时可运行 `pwsh ./scripts/check-pixels.ps1 -Pack devicon -IconList <图标-ID-清单.json> -CollectOnly -Diagnostics`，补充透明截图、局部颜色差和轮廓距离。清单是由 `iconId` 字符串组成的 JSON 数组。断线、偏移和渐变透明度的定向测试独立启用这些诊断。
 
-### [ ] P5-02 上游候选与持续集成（依赖 P1-01、P5-01、Phase 4）
+### [x] P5-02 上游候选与持续集成（依赖 P1-01、P5-01、Phase 4）
 
 - **RED** 用临时正式 tag 模拟新增、删除、重命名、视觉变更、许可证变更与只改 README，并覆盖无 GitHub Release 时选择稳定 tag。验证两个 PowerShell 7 进程并行同步同一候选检出时保留各自成功写入的记录，失败可安全重试。用过期缓存和漏跑样例验证质量门禁。
 - **GREEN** PR 运行确定性生成、单测、API 差异、代表性像素比较和 Android 示例构建。候选升级流程以变动图标为重点检查，定时和发布前跑所有启用图标的自动像素回归。按 pack 切分大任务，聚合预期/实际图标数量、许可变更与失败报告，验收通过后合入候选锁文件。
@@ -269,7 +269,9 @@ flowchart LR
 
 本地全量门禁覆盖 14 个公开 pack 的 18,791 枚图标，18,633 枚为 `pass`，158 枚为门槛内的 `warn`，无失败、渲染错误、缺失或过期结果。公开报告位于 `regression/pixel-diff/build/reports/iconkit/full/public/phase5-release-gate/shards-1/manifest.json`。私有 Custom 的 19 枚图标在同一渲染配置下全部通过。`kit-animated` 在 API 35 模拟器上通过 Compose 动画仪器测试，静态 pack 的发布 POM 保持动画依赖隔离，APK 与 AAB 的三组 R8 对照通过。
 
-GitHub Actions [全量像素回归](https://github.com/jinghu-moon/iconkit/actions/runs/47744704724) 的 28 个渲染分片和严格合并均通过。云端报告中 18,791 枚图标的 ID、源文件 SHA、判定和差异比例与本地一致。同一提交的 Phase 0–4 完整检查在本地复跑通过。
+GitHub Actions 的 28 个渲染分片和严格合并均通过。云端报告中 18,791 枚图标的 ID、源文件 SHA、判定和差异比例与本地一致。对应提交的 Phase 0–4 完整检查在本地复跑通过。[全量像素回归](https://github.com/jinghu-moon/iconkit/actions/runs/47744704724)
+
+Android 工作流按阶段执行后，Phase 0–4 及证据上传全部通过，覆盖 Rust 测试、Android 样例、发布产物、R8、浏览器选图和仓库外消费。[Android 工作流](https://github.com/jinghu-moon/iconkit/actions/runs/47763337551)
 
 正式密钥签名、命名空间验证及公开上线验收须在发布时完成。
 
