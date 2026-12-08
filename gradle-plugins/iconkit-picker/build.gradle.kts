@@ -71,9 +71,26 @@ val buildPicker = tasks.register<Exec>("buildPicker") {
     inputs.files(web.file("package-lock.json"), web.file("package.json"), web.file("index.html"),
         web.file("vite.config.ts"), web.file("tsconfig.app.json"), web.file("tsconfig.json"))
     inputs.dir(web.dir("src"))
+    inputs.dir(web.dir("public"))
     outputs.dir(web.dir("dist"))
 }
 tasks.processResources {
     dependsOn(buildPicker)
     from(web.dir("dist")) { into("picker") }
+    from(web.file("node_modules/vue/LICENSE")) {
+        into("META-INF/licenses")
+        rename { "vue.txt" }
+    }
+    from(web.file("node_modules/@tabler/icons-vue/LICENSE")) {
+        into("META-INF/licenses")
+        rename { "tabler-web.txt" }
+    }
+    from(web.file("node_modules/@fontsource-variable/geist/LICENSE")) {
+        into("META-INF/licenses")
+        rename { "geist.txt" }
+    }
+    from(web.file("node_modules/@fontsource-variable/space-grotesk/LICENSE")) {
+        into("META-INF/licenses")
+        rename { "space-grotesk.txt" }
+    }
 }

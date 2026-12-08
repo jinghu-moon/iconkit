@@ -90,8 +90,14 @@ try {
             if (!(Test-Path -LiteralPath "$prefix$suffix" -PathType Leaf)) { throw "Missing $prefix$suffix" }
         }
         Assert-ArchiveLicense "$prefix-sources.jar" $license
-        if ($artifact -ceq 'iconkit-picker') { Assert-ArchiveLicense "$prefix.jar" $license }
-        else { Assert-ArchiveLicense "$prefix.aar" $license -Android }
+        if ($artifact -ceq 'iconkit-picker') {
+            Assert-ArchiveLicense "$prefix.jar" $license
+            foreach ($notice in 'vue', 'tabler-web', 'geist', 'space-grotesk') {
+                Assert-ArchiveLicense "$prefix.jar" "META-INF/licenses/$notice.txt"
+            }
+        } else {
+            Assert-ArchiveLicense "$prefix.aar" $license -Android
+        }
     }
 
     foreach ($pack in $packGroups) {

@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +27,11 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 final class PickerServer implements AutoCloseable {
-    private static final String PAGES = "https://jinghu-moon.github.io/iconkit/";
+    private static final URI PUBLIC_CATALOG = URI.create("https://raw.githubusercontent.com/jinghu-moon/iconkit/catalog/");
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]*");
     private static final Pattern THUMBNAIL = Pattern.compile("thumbs/[A-Za-z0-9_-]+\\.png");
-    private static final Pattern WEB_ASSET = Pattern.compile("/assets/[A-Za-z0-9_.-]+\\.(js|css)");
+    private static final Pattern COMPARISON = Pattern.compile("comparison/([A-Za-z0-9_-]+)/(result\\.json|reference\\.png|compose\\.png)");
+    private static final Pattern WEB_ASSET = Pattern.compile("/assets/[A-Za-z0-9_.-]+\\.(js|css|woff2)");
     private static final int INDEX_LIMIT = 16 * 1024 * 1024;
     private static final int PNG_LIMIT = 1024 * 1024;
 
@@ -54,10 +56,13 @@ final class PickerServer implements AutoCloseable {
         }
     }
 
-    private record Catalog(byte[] index, Set<String> thumbnails, boolean local) {}
+    private record Catalog(byte[] index, Map<String, PixelEvidence.Icon> thumbnails, boolean local) {}
 
     private final Path root;
+    private final URI publicCatalog;
     private final List<Pack> packs;
+    private final PixelEvidence publicEvidence;
+    private final PixelEvidence privateEvidence;
     private final Map<Pack, Catalog> catalogs = new ConcurrentHashMap<>();
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final HttpServer server;
@@ -65,9 +70,16 @@ final class PickerServer implements AutoCloseable {
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(8);
 
-    PickerServer(Path local, List<Pack> packs, int port) throws IOException {
+    PickerServer(Path local, List<Pack> packs, int port, Path pixelReports, Path privatePixelReports) throws IOException {
+        this(local, packs, port, pixelReports, privatePixelReports, PUBLIC_CATALOG);
+    }
+
+    PickerServer(Path local, List<Pack> packs, int port, Path pixelReports, Path privatePixelReports, URI publicCatalog) throws IOException {
         this.root = local == null ? null : local.toRealPath();
+        this.publicCatalog = publicCatalog;
         this.packs = List.copyOf(packs);
+        this.publicEvidence = new PixelEvidence(pixelReports);
+        this.privateEvidence = new PixelEvidence(privatePixelReports);
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         this.host = "127.0.0.1:" + server.getAddress().getPort();
         server.setExecutor(workers);
@@ -104,16 +116,21 @@ final class PickerServer implements AutoCloseable {
                     "index", "/" + pack.directory() + "index.json"
                 )).toList();
                 send(exchange, 200, "application/json", json(items), false);
-            } else if (path.equals("/") || WEB_ASSET.matcher(path).matches()) {
+            } else if (path.equals("/") || path.equals("/favicon.svg") || WEB_ASSET.matcher(path).matches()) {
                 String resource = path.equals("/") ? "/index.html" : path;
                 try (InputStream input = getClass().getResourceAsStream("/picker" + resource)) {
                     if (input == null) {
                         error(exchange, 404, "Picker resource is missing.");
                         return;
                     }
-                    String type = resource.endsWith(".js") ? "text/javascript" :
-                        resource.endsWith(".css") ? "text/css" : "text/html";
-                    send(exchange, 200, type, input.readAllBytes(), false);
+                    String type = switch (resource.substring(resource.lastIndexOf('.') + 1)) {
+                        case "js" -> "text/javascript";
+                        case "css" -> "text/css";
+                        case "woff2" -> "font/woff2";
+                        case "svg" -> "image/svg+xml";
+                        default -> "text/html";
+                    };
+                    send(exchange, 200, type, input.readAllBytes(), WEB_ASSET.matcher(path).matches());
                 }
             } else {
                 serveCatalog(exchange, path);
@@ -128,7 +145,9 @@ final class PickerServer implements AutoCloseable {
             String prefix = "/" + pack.directory();
             if (!path.startsWith(prefix)) continue;
             String asset = path.substring(prefix.length());
-            if (!asset.equals("index.json") && !THUMBNAIL.matcher(asset).matches()) break;
+            var comparison = COMPARISON.matcher(asset);
+            boolean isComparison = comparison.matches();
+            if (!asset.equals("index.json") && !THUMBNAIL.matcher(asset).matches() && !isComparison) break;
             try {
                 Catalog catalog = catalogs.get(pack);
                 if (catalog == null) {
@@ -137,7 +156,19 @@ final class PickerServer implements AutoCloseable {
                 }
                 if (asset.equals("index.json")) {
                     send(exchange, 200, "application/json", catalog.index(), false);
-                } else if (catalog.thumbnails().contains(asset)) {
+                } else if (isComparison) {
+                    String stem = comparison.group(1);
+                    var icon = catalog.thumbnails().get("thumbs/" + stem + ".png");
+                    if (icon == null) throw new IOException("Unknown icon for this comparison.");
+                    var evidence = pack.isPrivate() ? privateEvidence : publicEvidence;
+                    var report = evidence.find(pack.artifact().substring("iconkit-".length()), stem, icon);
+                    String file = comparison.group(2);
+                    if (file.equals("result.json")) {
+                        send(exchange, 200, "application/json", report.json(), false);
+                    } else {
+                        send(exchange, 200, "image/png", evidence.read(report.directory().resolve(file), PNG_LIMIT), false);
+                    }
+                } else if (catalog.thumbnails().containsKey(asset)) {
                     byte[] bytes = load(pack.directory() + asset, catalog.local(), PNG_LIMIT);
                     send(exchange, 200, "image/png", bytes, true);
                 } else {
@@ -176,15 +207,18 @@ final class PickerServer implements AutoCloseable {
             throw new IOException("Catalog schema or Maven coordinate does not match");
         }
         Set<String> ids = new HashSet<>();
-        Set<String> thumbs = new HashSet<>();
+        Map<String, PixelEvidence.Icon> thumbs = new HashMap<>();
         for (Object item : icons) {
             if (!(item instanceof Map<?, ?> icon) || !(icon.get("iconId") instanceof String id)
                 || !(icon.get("thumbnail") instanceof String thumbnail)
-                || !THUMBNAIL.matcher(thumbnail).matches() || !ids.add(id) || !thumbs.add(thumbnail)) {
+                || !THUMBNAIL.matcher(thumbnail).matches() || !ids.add(id) || thumbs.containsKey(thumbnail)) {
                 throw new IOException("Catalog contains invalid or duplicate icon entries");
             }
+            String sha = icon.get("sourceSha") instanceof String valueSha ? valueSha : "";
+            String version = icon.get("upstreamVersion") instanceof String upstream ? upstream : "null";
+            thumbs.put(thumbnail, new PixelEvidence.Icon(id, sha, version));
         }
-        return new Catalog(bytes, Set.copyOf(thumbs), local);
+        return new Catalog(bytes, Map.copyOf(thumbs), local);
     }
 
     private byte[] load(String asset, boolean local, int limit) throws IOException, InterruptedException {
@@ -195,7 +229,7 @@ final class PickerServer implements AutoCloseable {
                 return read(input, limit);
             }
         }
-        var request = HttpRequest.newBuilder(URI.create(PAGES + asset)).timeout(Duration.ofSeconds(15)).build();
+        var request = HttpRequest.newBuilder(publicCatalog.resolve(asset)).timeout(Duration.ofSeconds(15)).build();
         var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream input = response.body()) {
             if (response.statusCode() != 200) {
@@ -221,7 +255,7 @@ final class PickerServer implements AutoCloseable {
 
     private static void send(HttpExchange exchange, int status, String type, byte[] data, boolean cache) throws IOException {
         var headers = exchange.getResponseHeaders();
-        headers.set("Content-Type", type + (type.startsWith("image/") ? "" : "; charset=utf-8"));
+        headers.set("Content-Type", type + (type.startsWith("text/") || type.equals("application/json") ? "; charset=utf-8" : ""));
         headers.set("Cache-Control", cache ? "private, max-age=3600" : "no-store");
         headers.set("X-Content-Type-Options", "nosniff");
         headers.set("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");

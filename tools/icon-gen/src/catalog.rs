@@ -123,7 +123,10 @@ pub fn export(root: &Path, version: &str, internal: bool) -> Result<()> {
                 "iconId": icon.icon_id, "name": icon.name, "style": icon.style,
                 "kotlinReference": icon.kotlin_reference, "imports": icon.imports,
                 "thumbnail": thumb, "keywords": icon.keywords, "assetLicense": icon.asset_license,
-                "colorMode": icon.color_mode,
+                "colorMode": icon.color_mode, "sourceSha": icon.source_sha,
+                "upstreamVersion": icon.source.strip_prefix("assets/upstream/")
+                    .and_then(|rest| rest.split('/').next())
+                    .and_then(|library| manifest.upstream.get(library)?.get("tag")),
             }));
         }
         if let Some(path) = license_path(&root, pack)? {

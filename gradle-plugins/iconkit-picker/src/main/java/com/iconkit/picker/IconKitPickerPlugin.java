@@ -51,9 +51,13 @@ public final class IconKitPickerPlugin implements Plugin<Project> {
                     .toList();
                 Path local = providers.gradleProperty("iconkitPickerCatalogDir")
                     .map(value -> project.getRootProject().file(value).toPath()).getOrNull();
+                Path pixelReports = providers.gradleProperty("iconkitPickerPixelReportsDir")
+                    .map(value -> project.getRootProject().file(value).toPath()).getOrNull();
+                Path privatePixelReports = providers.gradleProperty("iconkitPickerPrivatePixelReportsDir")
+                    .map(value -> project.getRootProject().file(value).toPath()).getOrNull();
                 boolean open = !providers.gradleProperty("iconkitPickerNoOpen").map(Boolean::parseBoolean).getOrElse(false);
                 int port = providers.gradleProperty("iconkitPickerPort").map(Integer::parseInt).getOrElse(0);
-                try (var server = new PickerServer(local, packs, port)) {
+                try (var server = new PickerServer(local, packs, port, pixelReports, privatePixelReports)) {
                     URI uri = server.start();
                     task.getLogger().lifecycle("IconKit Picker: {}", uri);
                     if (open && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {

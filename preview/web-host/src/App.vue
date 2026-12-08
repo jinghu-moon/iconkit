@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import {
+  IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconCode, IconCopy, IconEye, IconIcons,
+  IconSearch, IconStack2, IconWorld, IconX,
+} from '@tabler/icons-vue'
 import { kotlinSnippet, matches, type CatalogIcon, type CatalogPack } from './catalog'
+import FilterDropdown from './FilterDropdown.vue'
+import { libraryName, locale, number, packName, resultCount, styleName, t } from './i18n'
+import RenderComparison from './RenderComparison.vue'
 
-type Row = CatalogIcon & { pack: CatalogPack; imageUrl: string }
+type Row = CatalogIcon & { pack: CatalogPack; imageUrl: string; comparisonDir: string }
 const rows = ref<Row[]>([])
 const packs = ref<CatalogPack[]>([])
 const errors = ref<string[]>([])
@@ -11,20 +18,62 @@ const packFilter = ref('')
 const style = ref('')
 const page = ref(0)
 const selected = ref<Row[]>([])
-const status = ref('')
+const selectionExpanded = ref(false)
+const comparison = ref<Row>()
+const status = ref<'copied' | 'copyFailed'>()
 const loading = ref(true)
 const pageSize = 32
 
 const styles = computed(() => [...new Set(rows.value.map((icon) => icon.style))].sort())
+const packOptions = computed(() => [
+  { value: '', label: t('allPacks') },
+  ...packs.value.map((pack) => ({ value: pack.artifact, label: packName(pack.label) })),
+])
+const styleOptions = computed(() => [
+  { value: '', label: t('allStyles') },
+  ...styles.value.map((item) => ({ value: item, label: styleName(item) })),
+])
 const filtered = computed(() => rows.value.filter((icon) =>
   (!packFilter.value || icon.pack.artifact === packFilter.value)
   && (!style.value || icon.style === style.value)
   && matches(icon, query.value),
 ))
-const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
+const groupByLibrary = computed(() => !packFilter.value && query.value.trim().length > 0)
+const resultGroups = computed(() => {
+  if (!groupByLibrary.value) return [{ library: '', icons: filtered.value }]
+
+  const libraries = new Map<string, Row[]>()
+  for (const icon of filtered.value) {
+    const name = libraryName(icon.pack.label)
+    const group = libraries.get(name)
+    if (group) group.push(icon)
+    else libraries.set(name, [icon])
+  }
+  return Array.from(libraries, ([library, icons]) => ({ library, icons }))
+})
+const visibleGroups = computed(() => {
+  const start = page.value * pageSize
+  const end = start + pageSize
+  let offset = 0
+  return resultGroups.value.flatMap(({ library, icons }) => {
+    const from = Math.max(0, start - offset)
+    const to = Math.min(icons.length, end - offset)
+    offset += icons.length
+    return from < to ? [{ library, count: icons.length, icons: icons.slice(from, to) }] : []
+  })
+})
 const snippet = computed(() => kotlinSnippet(selected.value))
+const selectedIds = computed(() => new Set(selected.value.map((icon) => icon.iconId)))
 const lastPage = computed(() => Math.max(0, Math.ceil(filtered.value.length / pageSize) - 1))
 watch([query, packFilter, style], () => { page.value = 0 })
+
+function variant(icon: Row) {
+  return packName(icon.pack.label) + ' · ' + styleName(icon.style)
+}
+
+function description(icon: Row) {
+  return icon.name + ' · ' + variant(icon)
+}
 
 async function json(url: string) {
   const response = await fetch(url)
@@ -41,6 +90,7 @@ onMounted(async () => {
       const directory = new URL('.', new URL(pack.index, location.origin))
       return index.icons.map((icon) => ({
         ...icon, pack, imageUrl: new URL(icon.thumbnail, directory).href,
+        comparisonDir: new URL(icon.thumbnail.replace(/^thumbs\//, 'comparison/').replace(/\.png$/, '/'), directory).href,
       }))
     }))
     results.forEach((result, index) => {
@@ -50,6 +100,8 @@ onMounted(async () => {
         errors.value.push(pack.label + ' ' + pack.version + '. ' + String(result.reason))
       }
     })
+    const outline = 'iconkit-tabler-outline'
+    if (rows.value.some((icon) => icon.pack.artifact === outline)) packFilter.value = outline
   } catch (error) {
     errors.value.push(String(error))
   } finally {
@@ -58,8 +110,8 @@ onMounted(async () => {
 })
 
 function toggle(icon: Row) {
-  status.value = ''
-  if (selected.value.some((item) => item.iconId === icon.iconId)) {
+  status.value = undefined
+  if (selectedIds.value.has(icon.iconId)) {
     selected.value = selected.value.filter((item) => item.iconId !== icon.iconId)
   } else {
     selected.value = [...selected.value, icon]
@@ -69,111 +121,124 @@ function toggle(icon: Row) {
 async function copy() {
   try {
     await navigator.clipboard.writeText(snippet.value)
-    status.value = 'Kotlin copied.'
+    status.value = 'copied'
   } catch {
-    status.value = 'Clipboard unavailable. Select and copy the code below.'
+    status.value = 'copyFailed'
   }
 }
 </script>
 
 <template>
-  <main>
-    <header>
-      <h1>IconKit Picker</h1>
-      <div class="filters">
-        <label class="search">Search icons<input v-model="query" type="search" placeholder="Search by name"></label>
-        <label>Pack<select v-model="packFilter" aria-label="Pack"><option value="">All packs</option>
-          <option v-for="pack in packs" :key="pack.artifact" :value="pack.artifact">{{ pack.label }}</option>
-        </select></label>
-        <label>Style<select v-model="style" aria-label="Style"><option value="">All styles</option>
-          <option v-for="item in styles" :key="item">{{ item }}</option>
-        </select></label>
+  <main class="shell">
+    <header class="page-header">
+      <div class="identity">
+        <div class="brand"><span><IconIcons aria-hidden="true" /></span>{{ t('brand') }}</div>
+        <h1>{{ t('heading') }}</h1>
+      </div>
+      <div class="language" role="group" :aria-label="t('language')">
+        <IconWorld aria-hidden="true" />
+        <button type="button" lang="en" aria-label="English" :aria-pressed="locale === 'en'" @click="locale = 'en'">EN</button>
+        <button type="button" lang="zh-CN" aria-label="简体中文" :aria-pressed="locale === 'zh-CN'" @click="locale = 'zh-CN'">简中</button>
       </div>
     </header>
-    <p v-for="error in errors" :key="error" class="error" role="alert">{{ error }}</p>
+
+    <div class="toolbar">
+      <div class="search">
+        <IconSearch aria-hidden="true" />
+        <input v-model="query" :aria-label="t('search')" type="search" :placeholder="t('searchPlaceholder')">
+        <button v-if="query" type="button" class="icon-button" :aria-label="t('clearSearch')" :title="t('clearSearch')" @click="query = ''">
+          <IconX aria-hidden="true" />
+        </button>
+      </div>
+      <FilterDropdown v-model="packFilter" :label="t('pack')" :options="packOptions" />
+      <FilterDropdown v-model="style" :label="t('style')" :options="styleOptions" align-end />
+    </div>
+    <p v-for="error in errors" :key="error" class="error" role="alert">
+      <strong>{{ t('catalogError') }}</strong> {{ error }}
+    </p>
+
     <div class="workspace">
-      <section aria-label="Results">
-        <p v-if="loading" role="status">Loading icon catalogs…</p>
-        <p v-else-if="!packs.length && !errors.length">This configuration contains no IconKit packs.</p>
-        <p v-else-if="!filtered.length">No matching icons.</p>
+      <section class="results" :aria-label="t('results')">
+        <p v-if="loading" class="result-message" role="status">{{ t('loading') }}</p>
+        <p v-else-if="!packs.length && !errors.length" class="result-message">{{ t('noPacks') }}</p>
+        <p v-else-if="!filtered.length" class="result-message">{{ t('noResults') }}</p>
         <template v-else>
-          <nav aria-label="Result pages">
-            <span>{{ filtered.length.toLocaleString() }} icons</span>
-            <div class="paging">
-              <button :disabled="page === 0" @click="page--">Previous</button>
-              <span>{{ page + 1 }} / {{ lastPage + 1 }}</span>
-              <button :disabled="page === lastPage" @click="page++">Next</button>
+          <nav class="results-bar" :aria-label="t('pages')">
+            <strong>{{ resultCount(filtered.length) }}</strong>
+            <div v-if="lastPage > 0" class="paging">
+              <button type="button" class="icon-button" :aria-label="t('previous')" :title="t('previous')" :disabled="page === 0" @click="page--">
+                <IconChevronLeft aria-hidden="true" />
+              </button>
+              <span :aria-label="t('pagePosition', { current: number(page + 1), total: number(lastPage + 1) })">{{ number(page + 1) }} / {{ number(lastPage + 1) }}</span>
+              <button type="button" class="icon-button" :aria-label="t('next')" :title="t('next')" :disabled="page === lastPage" @click="page++">
+                <IconChevronRight aria-hidden="true" />
+              </button>
             </div>
           </nav>
-          <div class="grid">
-            <button
-              v-for="icon in visible" :key="icon.iconId" class="tile"
-              :aria-pressed="selected.some((item) => item.iconId === icon.iconId)"
-              :aria-label="icon.name + ' · ' + icon.pack.label + ' · ' + icon.style"
-              @click="toggle(icon)"
-            >
-              <img :src="icon.imageUrl" alt="" loading="lazy" width="36" height="36">
-              <strong>{{ icon.name }}</strong>
-              <small>{{ icon.pack.label }}</small>
-            </button>
+          <div v-for="group in visibleGroups" :key="group.library" class="result-group"
+            :role="group.library ? 'group' : undefined" :aria-label="group.library || undefined">
+            <header v-if="group.library" class="result-group-header">
+              <h2>{{ group.library }}</h2>
+              <span>{{ resultCount(group.count) }}</span>
+            </header>
+            <div class="grid">
+              <button
+                v-for="icon in group.icons" :key="icon.iconId" class="tile" type="button"
+                :aria-pressed="selectedIds.has(icon.iconId)"
+                :aria-label="description(icon)" :title="description(icon)"
+                @click="toggle(icon)"
+              >
+                <span v-if="selectedIds.has(icon.iconId)" class="tile-check"><IconCheck aria-hidden="true" /></span>
+                <img :src="icon.imageUrl" alt="" loading="lazy" width="32" height="32">
+                <strong>{{ icon.name }}</strong>
+                <small>{{ group.library === packName(icon.pack.label) ? styleName(icon.style) : packName(icon.pack.label) }}</small>
+              </button>
+            </div>
           </div>
         </template>
       </section>
-      <aside aria-label="Selection">
-        <h2>Selection <span>{{ selected.length }}</span></h2>
-        <p v-if="!selected.length">Select an icon to copy its Kotlin reference.</p>
-        <template v-else>
-          <ul>
-            <li v-for="icon in selected" :key="icon.iconId">
-              <span>{{ icon.name }} <small>{{ icon.pack.label }} {{ icon.pack.version }}</small></span>
-              <button :aria-label="'Remove ' + icon.name" @click="toggle(icon)">Remove</button>
-            </li>
-          </ul>
-          <button class="copy" @click="copy">Copy Kotlin</button>
-          <p v-if="status" role="status">{{ status }}</p>
-          <textarea aria-label="Kotlin imports and references" readonly :value="snippet"></textarea>
-        </template>
+
+      <aside class="selection" :aria-label="t('selection')" :class="{ 'selection-expanded': selectionExpanded }">
+        <header class="selection-header">
+          <IconStack2 aria-hidden="true" />
+          <h2>{{ t('selection') }}</h2>
+          <span>{{ number(selected.length) }}</span>
+          <button class="icon-button selection-toggle" type="button" :aria-label="t('selection')"
+            aria-controls="selection-content" :aria-expanded="selectionExpanded" @click="selectionExpanded = !selectionExpanded">
+            <IconChevronDown aria-hidden="true" />
+          </button>
+        </header>
+        <div id="selection-content" class="selection-content">
+          <p v-if="!selected.length" class="selection-empty">{{ t('selectionEmpty') }}</p>
+          <template v-else>
+            <ul class="selection-list">
+              <li v-for="icon in selected" :key="icon.iconId">
+                <span class="selection-thumb"><img :src="icon.imageUrl" alt="" loading="lazy" width="23" height="23"></span>
+                <span class="selection-name" :title="description(icon) + ' · ' + icon.pack.version">
+                  <strong>{{ icon.name }}</strong>
+                  <small>{{ icon.pack.label.startsWith('tabler-') ? packName(icon.pack.label) : variant(icon) }}</small>
+                </span>
+                <div class="selection-actions">
+                  <button type="button" class="icon-button" :aria-label="t('compare') + ' · ' + description(icon)"
+                    :title="t('compare')" @click="comparison = icon"><IconEye aria-hidden="true" /></button>
+                  <button type="button" class="icon-button" :aria-label="t('remove') + ' · ' + description(icon)"
+                    :title="t('remove')" @click="toggle(icon)"><IconX aria-hidden="true" /></button>
+                </div>
+              </li>
+            </ul>
+            <div class="code-block">
+              <div class="code-header"><IconCode aria-hidden="true" /> Kotlin</div>
+              <textarea :aria-label="t('snippet')" wrap="soft" readonly :value="snippet"></textarea>
+            </div>
+            <div class="selection-footer">
+              <button type="button" class="copy" @click="copy"><IconCopy aria-hidden="true" />{{ t('copy') }}</button>
+              <p v-if="status" role="status">{{ t(status) }}</p>
+            </div>
+          </template>
+        </div>
       </aside>
     </div>
+    <RenderComparison v-if="comparison" :name="comparison.name" :pack="variant(comparison)"
+      :directory="comparison.comparisonDir" @close="comparison = undefined" />
   </main>
 </template>
-
-<style>
-:root { font-family: Inter, system-ui, sans-serif; color: #192437; background: #f4f6fa; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-main { max-width: 1400px; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
-h1 { margin: 0 0 1.25rem; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.035em; }
-h2 { margin: 0 0 1rem; font-size: 1.1rem; }
-h2 span { color: #405475; margin-left: .4rem; }
-.filters { display: flex; gap: .75rem; flex-wrap: wrap; }
-label { display: grid; min-width: 9rem; gap: .3rem; font-size: .875rem; font-weight: 600; }
-.search { flex: 1 1 20rem; }
-input, select, button, textarea { font: inherit; border: 1px solid #c9d4e3; border-radius: .55rem; color: inherit; background: #fff; }
-input, select, button { min-height: 2.5rem; padding: .45rem .75rem; }
-button { cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 3px solid #3166d1; outline-offset: 2px; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1.25rem; align-items: start; margin-top: 1.25rem; }
-section { min-width: 0; }
-nav, .paging { display: flex; align-items: center; gap: .65rem; }
-nav { justify-content: space-between; margin-bottom: .75rem; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: .6rem; }
-.tile { display: grid; justify-items: center; align-content: center; gap: .35rem; min-height: 7rem; overflow-wrap: anywhere; }
-.tile img { object-fit: contain; }
-.tile[aria-pressed=true] { background: #e5edff; border-color: #356ad2; }
-.tile strong { font-size: .82rem; }
-small { color: #46536a; }
-aside { background: #fff; padding: 1rem; border: 1px solid #d9e0eb; border-radius: .75rem; }
-aside p { color: #46536a; }
-ul { padding: 0; list-style: none; }
-li { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; font-size: .875rem; }
-li small { display: block; }
-.copy { background: #244eaa; color: white; }
-textarea { width: 100%; min-height: 12rem; margin-top: .75rem; padding: .6rem; font-family: ui-monospace, monospace; font-size: .8rem; }
-.error { padding: .75rem; background: #fce9e7; color: #8e241e; border-radius: .5rem; }
-@media (max-width: 720px) {
-  .workspace { grid-template-columns: 1fr; }
-  aside { grid-row: 1; }
-}
-</style>
