@@ -253,7 +253,7 @@ flowchart LR
 - **GREEN** PR 运行确定性生成、单测、API 差异、代表性像素比较和 Android 示例构建。候选升级流程以变动图标为重点检查，定时和发布前跑所有启用图标的自动像素回归。按 pack 切分大任务，聚合预期/实际图标数量、许可变更与失败报告，验收通过后合入候选锁文件。
 - **REFACTOR** 缓存按锁文件、配置、生成器、工具链、截图环境和目标命中。保留失败详情、PNG 与差值证据。人工接受基线更新时审阅变更像素和公开 API。
 
-### [ ] P5-03 Maven Central 与公开选图目录发布（依赖 P1-07b、P2-06、P5-02）
+### [x] P5-03 Maven Central 与公开选图目录发布（依赖 P1-07b、P2-06、P5-02）
 
 - **RED** 用测试仓库演练缺 LICENSE、错误坐标或 metadata、重复版本和发布中断。使用私有覆盖 fixture 检查公开 AAR、源码包、依赖元数据及选图目录的资产归属。覆盖插件 marker 丢失、已发布 AAR 的同版本目录缺失和缩略图缺失。
 - **GREEN** 验证 `io.github.jinghu-moon` 命名空间。按公开 pack 白名单组装 Android AAR、源码、签名、POM 和许可证。`kit-custom` 限本地或私有 Maven。发布独立的选图插件及 marker，在 `catalog` 分支发布公开 pack 的精确版本目录与缩略图，由 GitHub 的原始文件 HTTPS 地址提供。用仓库外 Android 工程重新解析实际坐标、启动网页并验证引用可编译。Release Notes 记录上游 tag、commit、公开变更、已验证的 Android 消费工具链和 SDK 要求。
@@ -281,7 +281,7 @@ Android 工作流按阶段执行后，Phase 0–4 及证据上传全部通过，
 
 `0.1.0` 未签名候选核对了 19,339 条 SHA-256，包含 16 个 AAR、18 个 POM 和 14 个公开选图目录。16 个 AAR 的类文件和 Kotlin 模块元数据与 `0.1.0-rc.4` 一致。因渲染输入、上游锁文件和完整公开清单逐项一致，本次复用全量像素结果。仓库外 Android 工程重新构建 APK 和 AAB，安装选图插件前后的 APK 哈希一致，浏览器测试和复制的 Kotlin 编译均通过。公开目录提交已本地打包，包含 18,791 张缩略图。
 
-正式密钥签名、命名空间验证及公开上线验收须在发布时完成。
+**正式发布。** `0.1.0` 使用正式 OpenPGP 密钥签名，86 个签名均通过验证。Central 要求 `iconkit-animated` 的 POM 显式声明 `animation-core` 版本，发布配置从 Compose BOM 的运行时解析结果写入 `1.13.1`，暂存脚本检查该字段。两批部署均已达到 `PUBLISHED`。从 Maven Central 下载的 18 个 POM、16 个 AAR 和选图插件 JAR 均与本地 SHA-256 一致。`check-phase2.ps1 -PublishedVersion 0.1.0` 通过仓库外 APK/AAB 构建、公网选图目录检索、4 项浏览器测试和复制的 Kotlin 编译，并确认应用 APK 哈希在加入选图工具后保持一致。[GitHub Release](https://github.com/jinghu-moon/iconkit/releases/tag/v0.1.0) · [Maven Central](https://central.sonatype.com/artifact/io.github.jinghu-moon/iconkit-tabler-outline/0.1.0)
 
 ## 9. 阶段检查与执行命令
 

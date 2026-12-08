@@ -167,6 +167,7 @@ exit $LASTEXITCODE
         $env:ICONKIT_PICKER_URL = $url
         $env:ICONKIT_PICKER_VERSION = $version
         $env:ICONKIT_PICKER_SNIPPET = "$source/CopiedIcon.kt"
+        $env:ICONKIT_PICKER_PUBLISHED = if ($PublishedVersion) { 'true' } else { 'false' }
         Push-Location $web
         try {
             npm run test:unit
@@ -175,7 +176,7 @@ exit $LASTEXITCODE
             if ($LASTEXITCODE) { throw 'Picker browser tests failed' }
         } finally { Pop-Location }
     } finally {
-        Remove-Item Env:ICONKIT_PICKER_URL, Env:ICONKIT_PICKER_VERSION, Env:ICONKIT_PICKER_SNIPPET -ErrorAction SilentlyContinue
+        Remove-Item Env:ICONKIT_PICKER_URL, Env:ICONKIT_PICKER_VERSION, Env:ICONKIT_PICKER_SNIPPET, Env:ICONKIT_PICKER_PUBLISHED -ErrorAction SilentlyContinue
         if (-not $server.HasExited) {
             if ($IsWindows) { taskkill /PID $server.Id /T /F | Out-Null }
             else { Stop-Process -Id $server.Id }
