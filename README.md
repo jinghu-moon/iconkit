@@ -19,12 +19,12 @@ The checks generate Tabler outline and filled, Lucide, all six Phosphor weights,
 
 ## Android consumption
 
-Add the local IconKit Maven repository to your project's dependency repositories. Select the packs you need in the app module:
+For a published release, include `mavenCentral()` in the repositories under `dependencyResolutionManagement` and select the packs you need in the Android app module. For a local checkout, add its `build/maven` repository and use `0.1.0-SNAPSHOT`.
 
 ```kotlin
 dependencies {
-    implementation("io.github.jinghu-moon:iconkit-tabler-outline:0.1.0-SNAPSHOT")
-    implementation("io.github.jinghu-moon:iconkit-tabler-filled:0.1.0-SNAPSHOT")
+    implementation("io.github.jinghu-moon:iconkit-tabler-outline:0.1.0")
+    implementation("io.github.jinghu-moon:iconkit-tabler-filled:0.1.0")
 }
 ```
 
@@ -38,29 +38,29 @@ import com.iconkit.tabler.outline.Send
 val send = KitIcons.Tabler.Outline.Send
 ```
 
+Enable R8 minification in the release build to remove unreferenced icon code. Each pack AAR contains its full Kotlin API at dependency resolution time.
+
 ### Browse icons from an Android app project
 
-For a local test, publish the picker and export the catalog from the IconKit checkout:
-
-```powershell
-.\gradlew.bat :iconkit-picker:publishAllPublicationsToIconkitRepository exportIconCatalog
-```
-
-Add the same local Maven repository to the app project's `pluginManagement.repositories` and apply this plugin in the Android app module:
+For a published release, include `mavenCentral()` in `pluginManagement.repositories` and apply the picker plugin in the Android app module:
 
 ```kotlin
 plugins {
-    id("io.github.jinghu-moon.iconkit-picker") version "0.1.0-SNAPSHOT"
+    id("io.github.jinghu-moon.iconkit-picker") version "0.1.0"
 }
 ```
 
 Run the picker from the consuming Android project:
 
 ```powershell
-.\gradlew.bat :app:iconkitPicker -PiconkitPickerCatalogDir=D:/path/to/IconKit/build/generated/iconkit
+.\gradlew.bat :app:iconkitPicker
 ```
 
-The picker binds to `127.0.0.1`, prints a URL, and opens it in the default browser when supported. Stop it with Ctrl+C. It searches every icon in the resolved pack versions and requests thumbnails as you browse. Supply `-PiconkitPickerConfiguration=demoReleaseRuntimeClasspath` when the app uses that flavor's classpath. For a private Custom pack, export with `-PiconkitPrivate=true exportPrivateIconCatalog` and point the picker at `build/generated/iconkit/internal`.
+The picker binds to `127.0.0.1`, prints a URL, and opens it in the default browser when supported. Stop it with Ctrl+C. It downloads searchable indexes for the resolved pack versions and requests thumbnails as you browse. Supply `-PiconkitPickerConfiguration=demoReleaseRuntimeClasspath` when the app uses that flavor's classpath.
+
+For a local test, run `:iconkit-picker:publishAllPublicationsToIconkitRepository exportIconCatalog` with the Gradle wrapper in the IconKit checkout. Add its `build/maven` to `pluginManagement.repositories`, use plugin version `0.1.0-SNAPSHOT`, and pass `-PiconkitPickerCatalogDir=D:/path/to/IconKit/build/generated/iconkit`. For a private Custom pack, export with `-PiconkitPrivate=true exportPrivateIconCatalog` and point the picker at `build/generated/iconkit/internal`.
+
+Select an icon and click **Compare** to inspect its source SVG render and Android Compose screenshot side by side, as an onion-skin overlay, or as a pixel difference heatmap. To use a local pixel run, pass `-PiconkitPickerPixelReportsDir=<path to shards-N/evidence>` when launching the picker. For a private Custom run, use `-PiconkitPickerPrivatePixelReportsDir=<path to shards-N/evidence>`. The report must match the catalog entry's icon ID, source hash, and upstream version. The picker loads the comparison images when you open the comparison.
 
 ### Android preview
 
@@ -81,19 +81,17 @@ It checks the candidate in a detached worktree and records the lock patch, icon 
 
 ## Release staging
 
-From a checkout with the locked upstream assets available, run:
+From a checkout with the locked upstream assets available, verify the rendering inputs against the full pixel report for the release. Run `pwsh -File scripts/check-pixels.ps1 -Run release-preflight` when the locked assets, generated vectors, or rendering and comparison code change. Then stage the release and verify it from an external Android project:
 
 ```powershell
-pwsh -File scripts/check-pixels.ps1 -Run release-preflight
 pwsh -File scripts/stage-release.ps1 -Version 0.1.0 -Sign
 pwsh -File scripts/check-phase2.ps1 -StagedVersion 0.1.0
 ```
 
 Set `ICONKIT_SIGNING_KEY` to the ASCII-armored OpenPGP private key and `ICONKIT_SIGNING_PASSWORD` when the key has a passphrase.
-Staging writes the local Maven repository, versioned Pages catalog, Central Portal ZIP, checksums, and release notes to `build/releases/<version>`.
-After release approval, verify the namespace in Central Portal, upload the signed ZIP for validation, and deploy the contents of `pages/` to the IconKit GitHub Pages site while preserving previously published catalog versions.
-Publish the validated Central deployment, then verify it with `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`.
-The external Android consumer resolves the artifacts from Maven Central and uses the picker's default Pages URL.
+Staging writes the local Maven repository, versioned catalog in `pages/catalog/`, Central Portal ZIP, checksums, and release notes to `build/releases/<version>`.
+After release approval, verify the `io.github.jinghu-moon` namespace in Central Portal and upload the signed ZIP for validation. Publish the contents of `pages/` at the root of the repository's `catalog` branch, preserving previously published versions. The picker fetches those files over HTTPS from `raw.githubusercontent.com`.
+Check that the new catalog indexes and a thumbnail are reachable, publish the validated Central deployment, then run `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`. The check resolves the artifacts from Maven Central and exercises the picker with its public catalog address.
 Correct an already published artifact with a new version and a matching catalog.
 
-IconKit's own code is available under the [MIT license](LICENSE). The Tabler, Lucide, and Phosphor notices accompany each pack's sources and binaries.
+IconKit's own code is available under the [MIT license](LICENSE). Upstream licenses and applicable notices accompany each public pack's sources, binaries, and catalog. The picker JAR includes the licenses for its bundled web dependencies.

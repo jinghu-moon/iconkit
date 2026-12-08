@@ -173,6 +173,12 @@ flowchart LR
 - **GREEN** 实现 `gradle-plugins/iconkit-picker`，将已构建的 `preview/web-host` 静态页面打包到插件 JAR。在外部 App 的 `:app:iconkitPicker` 任务中读取 `releaseRuntimeClasspath` 解析结果，支持 `-PiconkitPickerConfiguration` 指定配置和 `-PiconkitPickerCatalogDir` 指定目录。在 `127.0.0.1` 启动服务、打开浏览器并打印地址。按坐标查本地目录，公开包可获取对应的静态站点目录。实现名称、pack 和样式筛选、按需加载缩略图及复制 Kotlin 引用与去重后的 import，名称冲突时使用别名。缺少精确版本目录时报告对应坐标。
 - **REFACTOR** 比较应用插件前后的外部 release 运行时依赖、APK/AAB 和 R8 裁剪证据。验证 `assembleRelease` 和 `bundleRelease` 无需访问选图目录，且产物与运行时依赖中没有插件、网页、索引或缩略图。记录从业务项目启动及停止的命令，覆盖没有 Node 或 IconKit 源码的消费环境。
 
+### [x] P2-07 网页渲染证据复核（依赖 P2-06、P5-01）
+
+- **RED** 请求目录之外的图标、非允许的文件、不同源哈希或上游版本的证据。打开图标前验证无对比资源请求，缺少报告时显示原因。用 12 与 13 级差异验证热力图的阈值分色。
+- **GREEN** 复用全量或定向 Android 像素报告，支持并排、洋葱叠图和热力图。页面显示报告的渲染尺寸、采样、差异计数和结果。按已解析包目录匹配报告并保持 Custom 的本地路径独立。
+- **REFACTOR** 用同一对回归 PNG 切换三种视图；网页的热力图只用于定位，门禁沿用报告里的原始判定。
+
 **阶段出口。** 内部示例 APK 能展示真实 Android 渲染和像素报告。仓库外 App 从本地 Maven 接入后能用命令启动网页，搜索已引入 pack 的全部图标，按需加载缩略图，并复制可编译的 Kotlin 引用。业务 release 产物通过开发工具隔离和 R8 回归。
 
 **验证记录。** Phase 2 门禁和 Android API 35 模拟器上的 Compose 测试通过。外部 Android App 通过 Maven 插件 marker 启动选图，搜索 6,898 条 Tabler 记录，按需请求缩略图。剪贴板生成的跨样式 Kotlin 别名通过外部编译。启用插件前后的 release APK 哈希一致，APK 和 AAB 均通过开发资源隔离检查。
@@ -250,7 +256,7 @@ flowchart LR
 ### [ ] P5-03 Maven Central 与公开选图目录发布（依赖 P1-07b、P2-06、P5-02）
 
 - **RED** 用测试仓库演练缺 LICENSE、错误坐标或 metadata、重复版本和发布中断。使用私有覆盖 fixture 检查公开 AAR、源码包、依赖元数据及选图目录的资产归属。覆盖插件 marker 丢失、已发布 AAR 的同版本目录缺失和缩略图缺失。
-- **GREEN** 验证 `io.github.jinghu-moon` 命名空间。按公开 pack 白名单组装 Android AAR、源码、签名、POM 和许可证。`kit-custom` 限本地或私有 Maven。发布独立的选图插件及 marker，并在 GitHub Pages 发布公开 pack 的精确版本目录与缩略图。用仓库外 Android 工程重新解析实际坐标、启动网页并验证引用可编译。Release Notes 记录上游 tag、commit、公开变更、已验证的 Android 消费工具链和 SDK 要求。
+- **GREEN** 验证 `io.github.jinghu-moon` 命名空间。按公开 pack 白名单组装 Android AAR、源码、签名、POM 和许可证。`kit-custom` 限本地或私有 Maven。发布独立的选图插件及 marker，在 `catalog` 分支发布公开 pack 的精确版本目录与缩略图，由 GitHub 的原始文件 HTTPS 地址提供。用仓库外 Android 工程重新解析实际坐标、启动网页并验证引用可编译。Release Notes 记录上游 tag、commit、公开变更、已验证的 Android 消费工具链和 SDK 要求。
 - **REFACTOR** 将打包检查、发布和上线查询分离。记录产物清单、校验及已发布 Maven 版本的修正流程。
 
 ### [x] P5-04 动态图标模块（依赖 Phase 1）
@@ -265,13 +271,15 @@ flowchart LR
 
 候选演练识别新增、删除、重命名、修改和许可变更，3 枚变动图标均通过截图比较。仅修改 README 时，资产校验和一致，增量生成命中全部缓存。theSVG 的两个分片覆盖全部 3 枚图标，按该 pack 严格合并通过。按全量清单合并同一批报告时，门禁因缺少其余 18,788 枚图标的结果而失败。
 
-本地暂存产物的 33 个 AAR 和源码包、35 个 Maven 元数据文件、14 个选图目录及公开清单均通过私有资产检查。上线后可运行 `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`，由独立 Android 工程从 Maven Central 解析依赖，再通过插件默认 Pages 地址验收选图。暂存模式已复验 APK、AAB、浏览器选图和 Kotlin 片段编译。
+本地暂存产物的 33 个 AAR 和源码包、35 个 Maven 元数据文件、14 个选图目录及公开清单均通过私有资产检查。上线后可运行 `pwsh -File scripts/check-phase2.ps1 -PublishedVersion 0.1.0`，由独立 Android 工程从 Maven Central 解析依赖，再通过插件默认的公开目录地址验收选图。暂存模式已复验 APK、AAB、浏览器选图和 Kotlin 片段编译。
 
 本地全量门禁覆盖 14 个公开 pack 的 18,791 枚图标，18,633 枚为 `pass`，158 枚为门槛内的 `warn`，无失败、渲染错误、缺失或过期结果。公开报告位于 `regression/pixel-diff/build/reports/iconkit/full/public/phase5-release-gate/shards-1/manifest.json`。私有 Custom 的 19 枚图标在同一渲染配置下全部通过。`kit-animated` 在 API 35 模拟器上通过 Compose 动画仪器测试，静态 pack 的发布 POM 保持动画依赖隔离，APK 与 AAB 的三组 R8 对照通过。
 
 GitHub Actions 的 28 个渲染分片和严格合并均通过。云端报告中 18,791 枚图标的 ID、源文件 SHA、判定和差异比例与本地一致。对应提交的 Phase 0–4 完整检查在本地复跑通过。[全量像素回归](https://github.com/jinghu-moon/iconkit/actions/runs/47744704724)
 
 Android 工作流按阶段执行后，Phase 0–4 及证据上传全部通过，覆盖 Rust 测试、Android 样例、发布产物、R8、浏览器选图和仓库外消费。[Android 工作流](https://github.com/jinghu-moon/iconkit/actions/runs/47763337551)
+
+`0.1.0` 未签名候选核对了 19,339 条 SHA-256，包含 16 个 AAR、18 个 POM 和 14 个公开选图目录。16 个 AAR 的类文件和 Kotlin 模块元数据与 `0.1.0-rc.4` 一致。因渲染输入、上游锁文件和完整公开清单逐项一致，本次复用全量像素结果。仓库外 Android 工程重新构建 APK 和 AAB，安装选图插件前后的 APK 哈希一致，浏览器测试和复制的 Kotlin 编译均通过。公开目录提交已本地打包，包含 18,791 张缩略图。
 
 正式密钥签名、命名空间验证及公开上线验收须在发布时完成。
 

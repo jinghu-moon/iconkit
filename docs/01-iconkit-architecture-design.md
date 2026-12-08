@@ -541,7 +541,9 @@ ColorIcon(
 - **图标包范围。** 任务读取 App 模块 `releaseRuntimeClasspath` 的已解析 Maven 组件，以最终解析的 group、artifact、version 识别图标包，包含传递进入该配置的 pack。带 flavor 的项目通过 `-PiconkitPickerConfiguration=demoReleaseRuntimeClasspath` 指定实际存在的配置。仅在选图任务中读取依赖解析结果。按 IconKit Maven group 和 `iconkit-<pack>` 识别图标包，跳过 `iconkit-core` 与动画模块。当前以 Maven 依赖为入口，本地包可先发布到本地 Maven。
 - **版本化目录。** 从与 AAR 同一次生成的清单，在 `build/generated/iconkit/` 下导出 `catalog/v1/<group>/<artifact>/<version>/index.json` 和独立 PNG 缩略图。目录头记录 schema 和 Maven 坐标，条目记录稳定 `iconId`、名称、样式、Kotlin 引用、所需 import 和相对缩略图路径。目录包含该包发布的每枚图标，索引集合与生成的公开 API 一致。缩略图由 `resvg` 从对应 SVG 生成并保留宽高比。目录版本缺失或不匹配时显示该包的具体坐标及原因。
 - **加载与复制。** 页面经本地服务获取已解析 pack 对应版本的完整轻量索引，搜索可覆盖尚未在业务代码中使用的图标。缩略图按可见范围请求，切换筛选或翻页时继续按需加载。支持按名称、pack 和样式筛选，复制 Kotlin 引用及所需的 import，多选时合并重复 import，简单名称冲突时生成 Kotlin 导入别名和对应的属性引用。页面数据按包版本隔离。
-- **交付。** 公开目录随精确的 AAR 版本发布到仓库的 GitHub Pages，早期通过本地目录验收。用 `-PiconkitPickerCatalogDir=<path>` 指定包含 `catalog/` 的目录，可供本地发布和私有 Custom 使用。按坐标优先读取本地目录，公开包缺本地条目时从 GitHub Pages 获取，私有 Custom 只查本地。公开目录只导出有权再分发的图标及适用声明。插件、Vue 页面和目录资产均在开发工具侧交付。发布验收检查它们与 Android 运行时依赖及 APK/AAB 的隔离。
+- **界面。** 导航和操作使用 Tabler 图标。当已解析的目录中包含 Tabler Outline 时，网页默认显示该包，切换到全部图标包可搜索整个已引入范围。界面提供英文和简体中文，保存语言偏好。图标名称与 Kotlin 引用沿用目录中的标识。
+- **网页渲染对比。** 在选中图标后点击 Compare，可查看同一回归报告里的源 SVG（resvg）和 Android Compose 截图。提供并排视图、可调 Compose 不透明度的洋葱叠图，以及按最大 RGB 通道差着色的热力图。报告展示实际尺寸、采样参数、差异像素数和判定。热力图把 1–12 级差异与达到 13 级的回归计数区分开，判定直接来自报告。通过 `-PiconkitPickerPixelReportsDir=<path>` 或私有 `-PiconkitPickerPrivatePixelReportsDir=<path>` 指向对应完整或定向像素回归的 `shards-N/evidence` 目录，服务按已解析包的目录条目、图标 ID、源哈希和上游版本匹配证据。页面在打开对比时加载报告和两张 PNG，缺少匹配报告时显示原因。
+- **交付。** 公开目录随精确的 AAR 版本发布到仓库的 `catalog` 分支，由 `https://raw.githubusercontent.com/jinghu-moon/iconkit/catalog/` 提供 HTTPS 访问。用 `-PiconkitPickerCatalogDir=<path>` 指定包含 `catalog/` 的目录，可供本地发布和私有 Custom 使用。按坐标优先读取本地目录，公开包缺本地条目时从远程目录获取，私有 Custom 只查本地。公开目录只导出有权再分发的图标及适用声明。插件、Vue 页面和目录资产均在开发工具侧交付。发布验收检查它们与 Android 运行时依赖及 APK/AAB 的隔离。
 
 ### 8.2 内部 Android 调试示例
 
