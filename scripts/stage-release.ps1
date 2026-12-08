@@ -67,6 +67,14 @@ try {
         if (Select-String -LiteralPath $pomFile.FullName -Pattern 'iconkit-custom' -Quiet) {
             throw "Private dependency in $artifact"
         }
+        if ($artifact -ceq 'iconkit-animated') {
+            $animation = @($pom.dependencies.dependency | Where-Object {
+                $_.groupId -ceq 'androidx.compose.animation' -and $_.artifactId -ceq 'animation-core'
+            })
+            if ($animation.Count -ne 1 -or [string]::IsNullOrWhiteSpace($animation[0].version)) {
+                throw 'Animation POM must declare the resolved animation-core version'
+            }
+        }
         if ($Sign) {
             $releaseFiles = Get-ChildItem -LiteralPath $pomFile.DirectoryName -File |
                 Where-Object Extension -cin @('.pom', '.aar', '.jar')

@@ -24,3 +24,12 @@ dependencies {
     androidTestImplementation(libs.android.test.runner)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+extensions.configure<PublishingExtension> {
+    publications.named<MavenPublication>("release") {
+        versionMapping {
+            // The BOM arrives through kit-core, so the POM needs the resolved runtime version.
+            usage("java-runtime") { fromResolutionOf("releaseRuntimeClasspath") }
+        }
+    }
+}
